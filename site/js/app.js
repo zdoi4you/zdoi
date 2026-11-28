@@ -3772,6 +3772,7 @@ async function practiceEditView(no) {
     const F = (k, label, o = {}) => field(Object.assign({ k, label }, o), v[k]);
     const catBox = h('div', { class: 'perm-list prac-catbox' });
     const drawCats = (law, chosen) => catBox.replaceChildren(...L.categories[law].map(c => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: c, checked: chosen.includes(c) }), h('span', null, c))));
+    const liveNote = h('p', { class: 'note' }, 'Текстът на акта се чете от ЕПЕП при всеки преглед и не се пази в системата.');
     const form = h('form', { class: 'stack' },
       h('section', { class: 'card stack' }, h('h2', null, '2. Съдебният акт'),
         h('div', { class: 'form-grid' },
@@ -3799,10 +3800,15 @@ async function practiceEditView(no) {
           F('dispositive', 'Диспозитив', { type: 'textarea', rows: 4, max: 8000, full: true }),
           F('related', 'Свързани актове (предходна или следваща инстанция)', { type: 'textarea', rows: 2, max: 4000, full: true }),
           F('sourceUrl', 'Друг източник (адрес)', { type: 'url', max: 250, full: true }),
-          F('text', 'Пълен текст на акта', { type: 'textarea', rows: 16, max: 126000, full: true, hint: 'Обезличеният текст от ЕПЕП. Ако актът е PDF, копирайте текста ръчно.' }))),
+          F('text', 'Пълен текст на акта (ръчно)', { type: 'textarea', rows: 16, max: 126000, full: true, hint: 'Само за акт, който го няма в ЕПЕП или е там като PDF. Текстът на акт от ЕПЕП не се пази в системата – чете се от ЕПЕП при всеки преглед.' })),
+          liveNote),
       h('div', { class: 'actions' }, h('a', { class: 'btn', href: no ? '#/practice/' + encodeURIComponent(no) : '#/practice' }, 'Отказ'),
         h('button', { type: 'submit', class: 'btn primary' }, L.editor ? 'Запази' : cur && cur.status === 'Одобрена' ? 'Запази' : 'Предложи за одобрение')));
     const el = k => form.elements[k];
+    /* текстът: от ЕПЕП – не се пази (полето се скрива); ръчно – когато ЕПЕП не го дава */
+    const textManual = { on: !src.epepAct || !!v.text };
+    const showText = on => { textManual.on = on; el('text').closest('label').hidden = !on; liveNote.hidden = on; };
+    showText(textManual.on);
     drawCats(v.law || 'ЗДОИ', v.categories || []);
     el('law').addEventListener('change', () => drawCats(el('law').value, []));
     el('court').addEventListener('change', () => { const t = courtTypeGuess(el('court').value); if (t) el('courtType').value = t; });
@@ -3828,7 +3834,8 @@ async function practiceEditView(no) {
         set('actKind', L.actKinds.includes(a.kind) ? a.kind : 'Друг акт'); set('actNo', a.no); set('actDate', a.date); set('inPower', a.inPower);
         set('panel', (x.judges && x.judges.length ? x.judges : a.judges).map(j => j.name + (j.role ? ' (' + j.role.toLowerCase() + ')' : '')).join(', '));
         if (r0.sides.length) set('parties', r0.sides.map(s => s.name + (s.role ? ' – ' + s.role.toLowerCase() : '')).join('\n'));
-        if (x.text) set('text', x.text);
+        showText(!x.text);
+        if (x.text) set('text', '');
         if (g.dispositive && !el('dispositive').value) set('dispositive', g.dispositive);
         if (g.outcome && !el('outcome').value) set('outcome', g.outcome);
         if (g.articles && g.articles.length && !el('articles').value) set('articles', g.articles.join('; '));
@@ -3872,7 +3879,7 @@ async function practiceEditView(no) {
 
     onSubmit(form, async val => {
       const cats = [...catBox.querySelectorAll('input:checked')].map(i => i.value);
-      const res = await api('practice.save', Object.assign(val, src, { categories: cats, no: no || '' }));
+      const res = await api('practice.save', Object.assign(val, src, { categories: cats, no: no || '', textManual: textManual.on }));
       practiceLists = null; countsAt = 0;
       toast(res.status === 'Чака одобрение' ? 'Предложено за одобрение. Администраторите са уведомени.' : 'Запазено.');
       location.hash = '#/practice/' + encodeURIComponent(res.no);
@@ -3902,6 +3909,7 @@ async function practicePage(no, query) {
     }
     const textFind = h('input', { type: 'search', placeholder: 'Търсене в текста', 'aria-label': 'Търсене в текста', value: needle });
     const textBox = h('div', { class: 'pre prac-text' });
+    const textNote = h('p', { class: 'small muted' }, x.live ? 'Текстът се чете от ЕПЕП при всеки преглед и не се пази в системата.' : '');
     const drawText = () => {
       textBox.replaceChildren(...[].concat(marked(x.text, textFind.value.trim())));
       const m = textBox.querySelector('mark'); if (m && textFind.value.trim()) m.scrollIntoView({ block: 'center' });
@@ -3921,8 +3929,8 @@ async function practicePage(no, query) {
           review,
           x.summary ? h('section', { class: 'card stack' }, h('h2', null, 'Резюме'), h('div', { class: 'pre' }, x.summary)) : null,
           x.dispositive ? h('section', { class: 'card stack' }, h('h2', null, 'Диспозитив'), h('div', { class: 'pre' }, x.dispositive)) : null,
-          h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Текст на акта'), x.text ? h('button', { class: 'btn sm', onclick: () => copy(x.text, 'Текстът') }, 'Копирай текста') : null),
-            x.text ? [textFind, textBox] : h('p', { class: 'empty' }, 'Текстът не е въведен.', x.fileUrl ? [' ', h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът в ЕПЕП ↗')] : null))),
+          h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Текст на акта'), x.text || x.live ? h('button', { class: 'btn sm', onclick: () => x.text ? copy(x.text, 'Текстът') : toast('Текстът още се зарежда.') }, 'Копирай текста') : null),
+            x.text || x.live ? [textNote, textFind, textBox] : h('p', { class: 'empty' }, 'Текстът не е въведен.', x.fileUrl ? [' ', h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът в ЕПЕП ↗')] : null))),
         h('div', { class: 'stack' },
           h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Данни'), h('span', { class: 'pill ' + (PRACTICE_PILL[x.status] || '') }, x.status)),
             kv([['№', x.no], ['Закон', x.law], ['Категории', h('div', { class: 'chips' }, x.categories.map(c => h('a', { class: 'chip', href: '#/practice?law=' + encodeURIComponent(x.law) + '&cat=' + encodeURIComponent(c) }, c)))],
@@ -3934,6 +3942,13 @@ async function practicePage(no, query) {
                 x.fileUrl ? h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът на акта ↗') : null, x.sourceUrl ? h('a', { href: x.sourceUrl, target: '_blank', rel: 'noopener' }, 'Друг източник ↗') : null)],
               ['Предложил', userName(x.by) + ' · ' + fmtTime(x.at)], x.reviewedBy ? [x.status === 'Отхвърлена' ? 'Отказал' : 'Одобрил', userName(x.reviewedBy) + ' · ' + fmtTime(x.reviewedAt)] : null])))));
     if (x.text) drawText();
+    else if (x.live) {
+      textBox.replaceChildren(h('span', { class: 'muted' }, 'Зареждане на текста от ЕПЕП…'));
+      api('practice.act', { gid: x.epepAct }).then(a => {
+        if (a.text) { x.text = a.text; drawText(); return; }
+        textBox.replaceChildren(a.textError || 'ЕПЕП не върна текст.', a.file ? [' ', h('a', { href: a.file.url, target: '_blank', rel: 'noopener' }, 'Отвори файла ↗')] : '');
+      }).catch(e => textBox.replaceChildren(h('span', { class: 'err' }, e.message + ' ', x.fileUrl ? h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът в ЕПЕП ↗') : '')));
+    }
   } catch (e) { failView(e); }
 }
 

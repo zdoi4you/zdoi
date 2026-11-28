@@ -7,7 +7,9 @@
  * след одобрение се вижда от всички. Практиката се разделя по закон (ЗДОИ, АПК), категории (въпроса, по който се
  * произнася съдът) и вид съд.
  *
- * Текстът на акта се пази в две многоредови колони (по 63 000 знака) – съдебните решения рядко са по-дълги.
+ * Текстът на акт от ЕПЕП НЕ се пази в системата: при всеки преглед се чете наново от ЕПЕП (обезличения файл на акта).
+ * Пази се само текст, въведен ръчно – за акт, който го няма в ЕПЕП или е публикуван там като PDF (две многоредови
+ * колони по 63 000 знака).
  */
 
 import { fail, str, line, stamp, oneOf, isoDate, view, byDesc, fetchRetry } from './util.js';
@@ -326,7 +328,9 @@ function fieldsOf(d) {
   if (v.caseYear && !/^\d{4}$/.test(v.caseYear)) fail('value', 'Невалидна година на делото.');
   const text = str(d.text, TEXT_MAX + 10).replace(/\r\n?/g, '\n');
   if (text.length > TEXT_MAX) fail('value', 'Текстът на акта е твърде дълъг (до ' + TEXT_MAX + ' знака).');
-  v.text = text.slice(0, PART); v.text2 = text.slice(PART);
+  // текстът на акт от ЕПЕП не се записва – чете се от ЕПЕП при преглед; ръчен текст – само ако ЕПЕП не го дава
+  const keep = !v.epepAct || d.textManual === true ? text : '';
+  v.text = keep.slice(0, PART); v.text2 = keep.slice(PART);
   return v;
 }
 
@@ -368,7 +372,9 @@ async function findItem(app, ctx, no) {
 
 export async function practiceGet(d, ctx, app) {
   const r = await findItem(app, ctx, d.no);
-  return { item: practiceView(r, true), editor: editorOf(ctx), mine: r.by === ctx.username };
+  const item = practiceView(r, true);
+  item.live = !!r.epepAct && !item.text;
+  return { item, editor: editorOf(ctx), mine: r.by === ctx.username };
 }
 
 export async function practiceCount(d, ctx, app) {
