@@ -519,3 +519,9 @@ tr.muted td { color: var(--muted); }
 .sig-pill { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .sig-card { padding: 12px 14px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; }
+/* проверки в регистрите */
+.verify-profile .verify-title h2 { font-size: 20px; }
+.recent-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 99px; padding: 3px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.chip:hover { background: var(--gray-bg); }
+details.card > summary { cursor: pointer; font-weight: 600; }

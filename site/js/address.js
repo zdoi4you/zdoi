@@ -73,3 +73,73 @@ export function addressPicker(h, target, oblastInput) {
   return h('details', { class: 'addr-pick full' }, h('summary', null, 'Попълни адреса от списък (област, населено място, п.к.)'),
     h('div', { class: 'form-grid mt-8' }, oblast, muni, place, postcode, street, number), sList, note);
 }
+
+/* ---------- адрес от регистрите (Търговски регистър, БУЛСТАТ) – по правилата на системата ---------- */
+
+const low = s => String(s || '').replace(/(^|\s)([IІ]+|[IІ]*[VХX][IІ]*)(?=\s|$)/g, (x, a, r) => a + r.replace(/І/g, 'I').replace(/Х/g, 'X')).toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
+const bare = s => low(s).replace(/^(гр|с|град|село)\.?\s*/, '');
+const STREET_PREFIX = /^(бул\.\s*\/\s*ул\.|ул\.\s*\/\s*бул\.|бул\.|ул\.|ж\.?\s?к\.?|кв\.|пл\.|м\.|вилна зона)\s*/i;
+/* „ГЕНЕРАЛ СКОБЕЛЕВ“ → „Генерал Скобелев“; съкращенията и римските числа остават */
+const SMALL = ['за', 'на', 'и', 'от', 'в', 'във', 'до', 'с', 'със', 'по', 'при', 'край'];
+const roman = w => w.replace(/І/g, 'I').replace(/Х/g, 'X').replace(/V/g, 'V');
+const titleWord = (w, i) => (/^[IVXLCІ]+$/.test(w) ? roman(w) : /\d/.test(w) || (w.length <= 3 && /^[А-ЯA-Z]+$/.test(w) && !/[АЪОУЕИЮЯAEIOU]/.test(w)) ? w
+  : i > 0 && SMALL.includes(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0) + w.slice(1).toLowerCase());
+export const titleCase = s => { let n = 0; return String(s || '').split(/(\s+|-)/).map(w => (/^\s+$|^-$/.test(w) || !w ? w : titleWord(w, n++))).join(''); };
+
+/* улица/ж.к. + номер, бл., вх., ет., ап.: тип по списъка на улиците (ако има), иначе по регистъра */
+function streetText(raw, streets) {
+  let s = String(raw || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  const pm = STREET_PREFIX.exec(s);
+  let prefix = pm ? pm[1].toLowerCase().replace(/\s/g, '') : '';
+  s = pm ? s.slice(pm[0].length) : s;
+  const nm = /^(.*?)(?:\s*(№\s*\S+.*|\d+\S*.*|бл\..*))?$/i.exec(s) || [s, s, ''];
+  const name = (nm[1] || '').trim(), rest = (nm[2] || '').replace(/№\s*/, '№ ').replace(/\b(бл|вх|ет|ап)\.\s*/gi, (x, k) => k.toLowerCase() + '. ').trim();
+  const hit = (streets || []).find(x => bare(String(x).replace(STREET_PREFIX, '')) === low(name));
+  let out;
+  if (hit) out = /^(ул|бул|ж\.к|кв|пл)/.test(hit) ? hit : 'ул. ' + hit;
+  else {
+    if (/^ж\.?к/.test(prefix)) prefix = 'ж.к.';
+    else if (prefix === 'бул.' || prefix === 'кв.' || prefix === 'пл.' || prefix === 'м.') { /* остава */ } else prefix = 'ул.';
+    out = name ? prefix + ' ' + titleCase(name) : '';
+  }
+  return [out, rest].filter(Boolean).join(' ');
+}
+
+/*
+ * parts: { oblast, muni, place, postcode, street } от регистъра → { address, oblast, seat, place, matched }
+ * Адресът е като от „Попълни адреса от списък“: п.к., населено място, обл., общ. (ако е различна), улица и номер.
+ * Седалището е общината – както при адресатите от регистрите на администрациите и училищата.
+ */
+export async function addressFromRegistry(parts) {
+  const p = parts || {};
+  let data = null, codes = {};
+  try { data = await json('data/places.json'); } catch (_) { /* без списък */ }
+  try { codes = (await json('data/postcodes.json')).codes || {}; } catch (_) { /* без п.к. */ }
+  let hit = null;
+  if (data && p.place) {
+    const want = bare(p.place), village = /^с\./.test(low(p.place));
+    const oblasts = data.oblasts.filter(o => !p.oblast || low(o.n) === low(p.oblast) || bare(o.n) === bare(p.oblast));
+    for (const o of oblasts.length ? oblasts : data.oblasts) for (const m of o.m) for (const s of m.s) {
+      if (bare(s.n) !== want || (village !== /^с\./.test(s.n))) continue;
+      const score = (p.muni && low(m.n) === low(p.muni) ? 2 : 0) + (p.oblast ? 1 : 0);
+      if (!hit || score > hit.score) hit = { o, m, s, score };
+    }
+  }
+  let streets = [];
+  if (hit) {
+    try { const idx = await json('data/streets/index.json'); if (idx.includes(hit.s.e)) { const st = await json('data/streets/' + hit.s.e + '.json'); streets = (st.streets || []).concat(st.quarters || []); } } catch (_) { /* без улици */ }
+  }
+  const oblast = hit ? hit.o.n : titleCase(p.oblast || '');
+  const muni = hit ? hit.m.n : titleCase(p.muni || '');
+  const place = hit ? hit.s.n : (p.place ? low(p.place).replace(/^(гр|с)\.\s*/, (x, k) => k + '. ').replace(/(\. )(.+)$/, (x, a, b) => a + titleCase(b.toUpperCase())) : '');
+  const postcode = p.postcode || (hit && codes[hit.s.e]) || '';
+  const out = [];
+  if (postcode) out.push('п.к. ' + postcode);
+  if (place) out.push(place);
+  if (oblast) out.push('обл. ' + oblast);
+  if (muni && bare(muni) !== bare(place)) out.push('общ. ' + muni);
+  const st = streetText(p.street, streets);
+  if (st) out.push(st);
+  return { address: out.join(', '), oblast, seat: muni || bare(place), place, matched: !!hit };
+}

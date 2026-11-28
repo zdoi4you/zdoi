@@ -46,19 +46,101 @@ export function parseDeed(deed, labels = {}) {
   }
   const get = n => (fields.find(f => f.code === 'CR_F_' + n + '_L') || {}).value || '';
   const seat = get(5);
-  const email = (/Адрес на електронна поща:\s*([^\s\n]+@[^\s\n]+)/.exec(seat) || [])[1] || '';
+  const contacts = seatContacts(seat);
   const closed = [3, 4].includes(Number(deed.deedStatus));
   // особени състояния: ликвидация, несъстоятелност, прекратяване, заличаване
   const flags = fields.filter(f => /ликвидац|несъстоятелн|прекратяване|заличаване|особен надзор|преобразуване/i.test(f.label)).map(f => f.label + ': ' + f.value.split('\n')[0]);
-  // представители и органи на управление – само имената (без текстовете за мандатите), без повторения
-  const reps = [...new Set([7, 9, 10, 12, 13, 14].map(get).filter(Boolean).join('\n').split('\n').map(x => x.trim()).filter(x => x && !/^(Начин, по който|мандат)/i.test(x)))].join('\n');
+  const people = deedPeople(fields);
+  // за съвместимост: представители и органи – по един ред „ИМЕ – роля“
+  const reps = [...new Set(people.filter(p => p.group !== 'owner').map(p => p.name + (p.position ? ' – ' + p.position : p.role ? ' – ' + p.role : '')))].join('\n');
+  const legalForm = get(3);
+  const name = deed.companyName || get(2);
   return {
     found: true, closed, status: closed ? 'заличен' : flags.length ? 'вписан – ' + flags[0] : 'вписан (активен)', flags,
-    name: deed.companyName || get(2), fullName: deed.fullName || '', legalForm: get(3),
-    seat: seat.replace(/\s*Адрес на електронна поща:.*$/s, '').replace(/\n/g, ', ').replace(/^Държава: БЪЛГАРИЯ,\s*/, ''),
-    email, representatives: reps, representation: get(11), owner: get(23), subject: get(6).slice(0, 600),
+    name, fullName: deed.fullName || '', displayName: displayName(name, legalForm, deed.fullName), legalForm, npo: NPO_FORM.test(legalForm),
+    seat: seat.replace(/\s*(Телефон|Адрес на електронна поща|Интернет страница):.*$/s, '').replace(/\n/g, ', ').replace(/^Държава: БЪЛГАРИЯ,\s*/, '').replace(/,\s*$/, ''),
+    address: seatParts(seat), email: contacts.email, phone: contacts.phone, web: contacts.web,
+    people, representatives: reps, representation: get(11), owner: get(23) || get('23a'), subject: (get(6) || get('6b')).slice(0, 600),
     fields: fields.slice(0, 60), link: crLink(deed.uic)
   };
+}
+
+/* ---------- данни от партидата: хора, наименование, адрес ---------- */
+
+/* правните форми с нестопанска цел: наименованието е след формата – Сдружение „…“ */
+const NPO_FORM = /сдружение|фондация|читалище|клон на чуждестранно юридическо лице с нестопанска цел|юридическо лице с нестопанска цел/i;
+const ABBR = { 'еднолично дружество с ограничена отговорност': 'ЕООД', 'дружество с ограничена отговорност': 'ООД', 'еднолично акционерно дружество': 'ЕАД', 'акционерно дружество': 'АД',
+  'командитно дружество с акции': 'КДА', 'командитно дружество': 'КД', 'събирателно дружество': 'СД', 'едноличен търговец': 'ЕТ', 'кооперация': 'Кооперация' };
+const quoteBg = s => String(s || '').replace(/"([^"]*)"/g, '„$1“').replace(/^"|"$/g, '').trim();
+
+/* както се пишат адресатите в системата: Сдружение „Просвета за демокрация“, „Напоителни системи“ ЕАД, ЕТ „…“ */
+export function displayName(name, legalForm, fullName) {
+  const n = quoteBg(String(name || '').trim().replace(/^["„]([^"„“]*)["“]$/, '$1'));
+  const form = String(legalForm || '').trim();
+  if (!n) return quoteBg(fullName || '');
+  if (/[„"]/.test(n)) return n; // вече с кавички (напр. от БУЛСТАТ)
+  if (NPO_FORM.test(form)) return (form.charAt(0).toUpperCase() + form.slice(1).toLowerCase()) + ' „' + n + '“';
+  const abbr = ABBR[form.toLowerCase()] || (/\b(ЕООД|ООД|ЕАД|АД|КДА|КД|СД|ЕТ)\b/.exec(fullName || '') || [])[1] || '';
+  if (abbr === 'ЕТ') return 'ЕТ „' + n + '“';
+  return '„' + n + '“' + (abbr ? ' ' + abbr : form ? ' ' + form : '');
+}
+
+/* имейл, телефон и сайт от полето „Седалище и адрес на управление“ */
+function seatContacts(seat) {
+  const s = String(seat || '');
+  return {
+    email: ((/Адрес на електронна поща:\s*([^\s,\n]+@[^\s,\n]+)/.exec(s) || [])[1] || '').toLowerCase(),
+    phone: ((/Телефон:\s*([+\d][\d\s()\-/]{4,}\d)/.exec(s) || [])[1] || '').trim(),
+    web: (/Интернет страница:\s*(\S+)/.exec(s) || [])[1] || ''
+  };
+}
+
+/* адресът на части – интерфейсът го сглобява по правилата на системата (п.к., населено място, област, община, улица) */
+export function seatParts(seat) {
+  const s = String(seat || '').replace(/\s*(Телефон|Адрес на електронна поща|Интернет страница):.*$/s, '');
+  const one = re => ((re.exec(s) || [])[1] || '').trim();
+  const lines = s.split('\n').map(x => x.trim()).filter(Boolean);
+  const street = lines.filter(l => !/^(Държава|Област|Населено място):/.test(l)).join(', ').replace(/,\s*$/, '');
+  return {
+    country: one(/Държава:\s*([^,\n]+)/), oblast: one(/Област:\s*([^,\n]+)/), muni: one(/Община:\s*([^,\n]+)/),
+    place: one(/Населено място:\s*([^,\n]+?)(?:,\s*п\.к\.|\n|$)/), postcode: one(/п\.к\.\s*(\d{4})/), street
+  };
+}
+
+/* хората в партидата: представляващи, управители, органи (с членовете), съдружници, собственик */
+const PEOPLE_FIELDS = [
+  ['7', 'Управител', 'rep'], ['7a', 'Лице, на което е възложено управлението', 'rep'], ['9', 'Председател', 'rep'], ['10', 'Представител', 'rep'], ['10a', 'Представляващ', 'rep'],
+  ['12', 'Съвет на директорите', 'body'], ['12a', 'Управителен орган', 'body'], ['12b', 'Административен орган', 'body'], ['12d', '', 'body'], ['13', 'Управителен съвет', 'body'],
+  ['13b', 'Ръководен орган', 'body'], ['13g', 'Настоятелство', 'body'], ['14', 'Надзорен съвет', 'body'], ['14b', 'Надзорен орган', 'body'], ['15', 'Контролен съвет', 'body'], ['15b', 'Проверителна комисия', 'body'],
+  ['18', 'Физическо лице – търговец', 'owner'], ['19', 'Съдружник', 'partner'], ['20', 'Неограничено отговорен съдружник', 'partner'], ['21', 'Ограничено отговорен съдружник', 'partner'],
+  ['23', 'Едноличен собственик на капитала', 'owner'], ['23a', 'Собственик', 'owner']
+];
+export function deedPeople(fields) {
+  const out = [];
+  for (const [n, role, group] of PEOPLE_FIELDS) {
+    const f = fields.find(x => x.code === 'CR_F_' + n + '_L');
+    if (!f) continue;
+    let body = role, mandate = '';
+    for (const raw of f.value.split('\n')) {
+      const l = raw.trim();
+      if (!l) continue;
+      const bn = /Наименование на органа на управление:\s*(.+)$/.exec(l);
+      if (bn) body = bn[1].trim();
+      const md = /мандата:\s*(\d{2}\.\d{2}\.\d{4})/i.exec(l);
+      if (md) mandate = md[1];
+      if (bn || md || /^(Начин, по който|Дата на|Мандат|Размер на дяла|Дял|Вноска)/i.test(l)) continue;
+      // „ИМЕ ПРЕЗИМЕ ФАМИЛИЯ, Държава: БЪЛГАРИЯ, Длъжност: …“ или „ФИРМА ООД, ЕИК 123456789, …“
+      const m = /^([^,]{3,160}?)(?:,\s*(?:ЕИК|ЕИК\/ПИК|Идентификационен код|ЕГН|ЛНЧ)[:\s]*([\d*]{9,13}))?(?:,\s*Държава:\s*([^,]+))?(?:,\s*Длъжност:\s*([^,]+))?(?:,.*)?$/.exec(l);
+      if (!m) continue;
+      const nm = m[1].replace(/\s+/g, ' ').trim();
+      if (!/[А-ЯA-Z]/.test(nm) || /^\d/.test(nm) || nm.length < 3) continue;
+      const eik = m[2] && !m[2].includes('*') && /^(\d{9}|\d{13})$/.test(m[2]) ? m[2] : '';
+      const legal = !!eik || /\b(ООД|ЕООД|АД|ЕАД|ЕТ|КД|СД|Сдружение|Фондация|Община|Министерство)\b/i.test(nm);
+      out.push({ name: nm, role: group === 'body' ? body : role, body: group === 'body' ? body : '', position: (m[4] || '').trim(), country: (m[3] || '').trim(), eik, legal, mandate, group });
+    }
+  }
+  const seen = new Set();
+  return out.filter(p => { const k = p.name + '|' + p.role; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 export async function checkCR(app, eik) {
@@ -91,15 +173,31 @@ export function parseBulstat(html) {
   const one = k => (out[k] || []).filter(v => !/^\*+$/.test(v)).join('; ');
   const subj = one('Нефизическо лице') || one('Физическо лице');
   const m = /^(.*?), държава: ([^,]+)(?:, правна форма: (.*))?$/.exec(subj) || [];
+  // адресът е в раздела „Адрес“ или под „Дело“ – търси се по началото „седалище и адрес на управление“
+  const address = (Object.values(out).flat().find(v => /^седалище и адрес на управление:/i.test(v)) || one('Адрес')).replace(/^седалище и адрес на управление:\s*/i, '').replace(/^БЪЛГАРИЯ,\s*/, '');
+  const contacts = one('Комуникации');
   return {
-    found: true, eik: one('Код по БУЛСТАТ'), name: m[1] || subj, legalForm: m[3] || '', state: one('Състояние'),
+    found: true, eik: one('Код по БУЛСТАТ'), name: m[1] || subj, displayName: quoteBg(m[1] || subj), legalForm: m[3] || '', state: one('Състояние'),
     // без вписано състояние (напр. търговец от Търговския регистър) – неизвестно, не „неактивен“
     active: one('Състояние') ? /развиващ дейност/i.test(one('Състояние')) : undefined,
-    // адресът е в раздела „Адрес“ или под „Дело“ – търси се по началото „седалище и адрес на управление“
-    address: (Object.values(out).flat().find(v => /^седалище и адрес на управление:/i.test(v)) || one('Адрес')).replace(/^седалище и адрес на управление:\s*/i, '').replace(/^БЪЛГАРИЯ,\s*/, ''),
-    contacts: one('Комуникации'), management: one('Управление'), owners: one('Участие в собствеността'), parent: one('Принадлежност'),
+    address, addressParts: bulstatAddressParts(address),
+    email: ((/[\w.+-]+@[\w-]+(\.[\w-]+)+/.exec(contacts) || [])[0] || '').toLowerCase(), phone: ((/(?:тел[^:]*:\s*)?(\+?\d[\d\s/()-]{5,}\d)/i.exec(contacts) || [])[1] || '').trim(),
+    contacts, management: one('Управление'), owners: one('Участие в собствеността'), parent: one('Принадлежност'),
     activity: one('Икономическа дейност (КИД 2025)') || one('Икономическа дейност (КИД 2008)'),
     fields: Object.entries(out).map(([label, v]) => ({ label, value: v.filter(x => !/^\*+$/.test(x)).join('\n') })).filter(f => f.value && f.label !== 'Действителни собственици').slice(0, 40)
+  };
+}
+
+/* „пощенски код 5800, гр.Плевен, жк.СТОРГОЗИЯ №97“ или „област Плевен, община Плевен, гр. Плевен 5800, ул. …“ */
+export function bulstatAddressParts(a) {
+  const s = String(a || '');
+  const one = re => ((re.exec(s) || [])[1] || '').trim();
+  const placeM = /(?:^|[\s,])(гр|с)\.\s*([^,\d]+?)(?:\s+(\d{4}))?(?=,|$)/.exec(s);
+  const place = placeM ? placeM[1] + '. ' + placeM[2].trim() : '';
+  const after = placeM ? s.slice(placeM.index + placeM[0].length).replace(/^\s*,\s*/, '') : '';
+  return {
+    oblast: one(/област\s+([^,]+)/i), muni: one(/община\s+([^,]+)/i), place,
+    postcode: one(/пощенски код\s*(\d{4})/i) || one(/п\.\s?к\.\s*(\d{4})/i) || (placeM && placeM[3]) || '', street: after.replace(/^БЪЛГАРИЯ,?\s*/, '')
   };
 }
 
@@ -333,7 +431,7 @@ export async function verifyName(d, ctx, app) {
 export async function verifyEik(d, ctx, app) {
   const eik = str(d.eik, 20).replace(/\D/g, '');
   if (!/^(\d{9}|\d{13})$/.test(eik)) fail('value', 'Въведете ЕИК/БУЛСТАТ от 9 или 13 цифри.');
-  const key = 'chk:' + eik;
+  const key = 'chk2:' + eik; // chk2: с хората, адреса на части и наименованието по правилата на системата
   if (!d.fresh) { const hit = await app.kv.get(key); if (hit) return Object.assign(JSON.parse(hit), { cached: true }); }
   const [cr, bulstat, part] = await Promise.all([safe(checkCR(app, eik)), safe(checkBulstat(app, eik)), safe(orgParticipation(app, eik, false))]);
   const warnings = [];

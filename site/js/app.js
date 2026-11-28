@@ -2,7 +2,7 @@
 
 import { term, termMonths, daysBetween, dayInfo, nextWorkday } from './calendar.js';
 import * as Docs from './docs.js';
-import { addressPicker } from './address.js';
+import { addressPicker, addressFromRegistry, titleCase } from './address.js';
 import * as Kep from './kep.js';
 
 const API = '/api';
@@ -1965,41 +1965,123 @@ function orgList(orgs) {
 }
 
 /* резултатът от проверката в Търговския регистър и регистър БУЛСТАТ */
-function verifyResult(r) {
-  const card = (title, x, body) => h('section', { class: 'card stack verify-card' },
-    h('div', { class: 'head m-0' }, h('h2', null, title), x.error ? h('span', { class: 'pill warn' }, 'недостъпен') : x.found ? h('span', { class: 'pill ' + (x.closed || x.active === false ? 'bad' : 'ok') }, x.status || x.state || 'вписан (без отбелязано състояние)') : h('span', { class: 'pill' }, 'няма запис')),
-    x.error ? h('p', { class: 'warn-text small' }, x.error) : x.found ? body : h('p', { class: 'muted small' }, 'Няма субект с този код в този регистър.'),
-    x.link ? h('a', { class: 'small', href: x.link, target: '_blank', rel: 'noopener noreferrer' }, 'Отвори справката в регистъра') : null);
+
+/* данните на организацията, както се въвеждат адресатите и страните в системата */
+async function registryParty(r) {
   const c = r.cr || {}, b = r.bulstat || {};
-  const lines = v => String(v || '').split('\n').filter(Boolean).map(t => h('div', null, t));
-  return h('div', { class: 'stack' },
-    (r.warnings || []).length ? h('div', { class: 'warnbox' }, r.warnings.map(w => h('div', null, '⚠ ' + w))) : null,
-    h('div', { class: 'grid2' },
-      card('Търговски регистър и регистър на ЮЛНЦ', c, kv([['Наименование', c.fullName || c.name], ['Правна форма', c.legalForm], ['Седалище и адрес', c.seat], ['Имейл', c.email],
-        ['Представители и органи', lines(c.representatives)], ['Начин на представляване', c.representation], ['Едноличен собственик', c.owner], ['Особени обстоятелства', (c.flags || []).join('; ')]])),
-      card('Регистър БУЛСТАТ', b, kv([['Наименование', b.name], ['Правна форма', b.legalForm], ['Състояние', b.state], ['Адрес', b.address], ['Комуникации', b.contacts],
-        ['Управление', b.management], ['Принадлежност', b.parent], ['Собственост', b.owners], ['Дейност', b.activity]]))),
-    r.participation ? h('section', { class: 'card stack' }, h('h2', null, 'Участие в други организации (' + r.participation.length + ')'),
-      h('p', { class: 'small muted' }, 'Дружества и сдружения, в които организацията е собственик, съдружник, член на органите на управление или контрол – по Търговския регистър и регистъра на ЮЛНЦ.'),
-      r.participationError ? h('p', { class: 'warn-text small' }, r.participationError) : orgList(r.participation)) : null,
-    h('p', { class: 'small muted' }, 'Проверено ' + fmtTime(r.at) + (r.cached ? ' (от последните 12 часа)' : '') + '. Източници: Агенция по вписванията и регистър БУЛСТАТ.'));
+  if (!c.found && !b.found) return null;
+  const parts = c.found && c.address && (c.address.place || c.address.street) ? c.address : (b.addressParts || {});
+  const adr = await addressFromRegistry(parts);
+  const reps = (c.people || []).filter(p => !p.legal && (p.group === 'rep' || p.group === 'body'));
+  const rep = reps.find(p => p.group === 'rep') || reps[0];
+  const bulstatRep = !rep && b.management ? String(b.management).split(/;\s*|\n/)[0] : '';
+  return {
+    type: c.found ? (c.npo ? 'Неправителствена организация' : 'Юридическо лице') : 'Задължен субект (орган или организация)',
+    name: c.displayName || b.displayName || c.name || b.name || '', eik: r.eik,
+    regBasis: c.found ? boot.lists.regBasis[1] : boot.lists.regBasis[2],
+    seat: adr.seat, oblast: adr.oblast, address: adr.address || c.seat || b.address || '', addressMatched: adr.matched,
+    email: c.email || b.email || '', phone: c.phone || b.phone || '', web: c.web || '',
+    rep: rep ? titleCase(rep.name) : bulstatRep ? titleCase(bulstatRep.replace(/\s*-\s*[^-]+$/, '')) : '',
+    repPosition: rep ? (rep.position || rep.body || rep.role) : bulstatRep ? ((/\s-\s*([^-]+)$/.exec(bulstatRep) || [])[1] || '') : ''
+  };
 }
 
-/* проверка по ЕИК/БУЛСТАТ; fill(данни) – попълва формата, от която е отворена */
+const partyText = p => [p.name, (p.regBasis ? Docs.idLabel(p.regBasis) + ' ' : 'ЕИК ') + p.eik, p.address, p.email && 'имейл: ' + p.email, p.phone && 'тел.: ' + p.phone, p.web, p.rep && 'представлява се от ' + p.rep + (p.repPosition ? ' – ' + p.repPosition : '')].filter(Boolean).join('\n');
+
+/* последни проверки (в браузъра на потребителя) */
+const RECENT_KEY = () => 'verify:recent:' + (me ? me.username : '');
+const recentGet = () => { try { return JSON.parse(localStorage.getItem(RECENT_KEY()) || '[]'); } catch (_) { return []; } };
+function recentAdd(x) {
+  try { localStorage.setItem(RECENT_KEY(), JSON.stringify([x].concat(recentGet().filter(y => !(y.k === x.k && y.v === x.v))).slice(0, 8))); } catch (_) { /* без памет */ }
+}
+
+/* хората в партидата: лице → проверка на физическо лице, организация → проверка по ЕИК */
+function peopleTable(people) {
+  const rows = (people || []).map(p => h('tr', null,
+    h('td', null, h('b', null, p.legal ? p.name : titleCase(p.name)), p.country && p.country !== 'БЪЛГАРИЯ' ? h('div', { class: 'small muted' }, p.country) : null),
+    h('td', null, p.position || p.role || '—', p.body && p.body !== (p.position || p.role) ? h('div', { class: 'small muted' }, p.body) : null),
+    h('td', { class: 'small nowrap' }, p.mandate ? 'мандат до ' + p.mandate : ''),
+    h('td', null, p.eik ? h('a', { class: 'btn sm', href: '#/verify?eik=' + p.eik, title: 'Проверка на организацията' }, p.eik)
+      : p.legal ? h('a', { class: 'btn sm', href: '#/verify?name=' + encodeURIComponent(p.name), title: 'Търсене по наименование' }, 'Търси')
+        : h('a', { class: 'btn sm', href: '#/verify?mode=person&name=' + encodeURIComponent(titleCase(p.name)), title: 'В кои други дружества и сдружения участва (ТР, ЮЛНЦ, БУЛСТАТ)' }, 'Провери лицето'))));
+  return table(['Лице', 'Качество / орган', 'Мандат', ''], rows, 'Няма вписани представители.');
+}
+
+function verifyResult(r, opts = {}) {
+  const c = r.cr || {}, b = r.bulstat || {};
+  const name = c.displayName || b.displayName || c.name || b.name || r.eik;
+  const pill = (x, label) => x.error ? h('span', { class: 'pill warn', title: x.error }, label + ': недостъпен') : x.found ? h('span', { class: 'pill ' + (x.closed || x.active === false ? 'bad' : 'ok') }, label + ': ' + (x.status || x.state || 'вписан')) : h('span', { class: 'pill' }, label + ': няма запис');
+  const adrBox = h('div', null, h('p', { class: 'small muted m-0' }, 'Адрес…'));
+  const actions = h('div', { class: 'actions' });
+  const out = h('div', { class: 'stack' },
+    (r.warnings || []).length ? h('div', { class: 'warnbox' }, r.warnings.map(w => h('div', null, '⚠ ' + w))) : null,
+    h('section', { class: 'card stack verify-profile' },
+      h('div', { class: 'verify-title' }, h('h2', { class: 'm-0' }, name),
+        h('div', { class: 'small muted' }, [r.eik ? 'ЕИК/БУЛСТАТ ' + r.eik : '', c.legalForm || b.legalForm].filter(Boolean).join(' · '))),
+      h('div', { class: 'actions' }, pill(c, 'ТР/ЮЛНЦ'), pill(b, 'БУЛСТАТ'), ...(c.flags || []).map(f => h('span', { class: 'pill bad' }, f.split(':')[0]))),
+      actions),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Адрес и контакти'), adrBox,
+        kv([['Имейл', c.email || b.email ? h('a', { href: 'mailto:' + (c.email || b.email) }, c.email || b.email) : ''], ['Телефон', c.phone || b.phone ? h('a', { href: 'tel:' + (c.phone || b.phone).replace(/[^\d+]/g, '') }, c.phone || b.phone) : ''],
+          c.web ? ['Интернет страница', h('a', { href: /^https?:/.test(c.web) ? c.web : 'https://' + c.web, target: '_blank', rel: 'noopener noreferrer' }, c.web)] : null,
+          b.contacts && !(c.email || c.phone) ? ['Комуникации (БУЛСТАТ)', b.contacts] : null])),
+      h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Представители и органи'),
+        c.found ? peopleTable((c.people || []).filter(p => p.group === 'rep' || p.group === 'body')) : b.management ? kv([['Управление (БУЛСТАТ)', b.management]]) : h('p', { class: 'empty' }, 'Няма данни.'),
+        c.representation ? kv([['Начин на представляване', c.representation]]) : null,
+        (c.people || []).some(p => p.group === 'owner' || p.group === 'partner') ? [h('div', { class: 'small muted' }, 'Собственик / съдружници'), peopleTable((c.people || []).filter(p => p.group === 'owner' || p.group === 'partner'))] : null)),
+    b.found ? h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Регистър БУЛСТАТ'),
+      kv([['Наименование', b.name], ['Правна форма', b.legalForm], ['Състояние', b.state], ['Адрес', b.address], ['Принадлежност', b.parent], ['Собственост', b.owners], ['Дейност', b.activity]])) : null,
+    c.subject ? h('details', { class: 'card' }, h('summary', null, c.npo ? 'Цели' : 'Предмет на дейност'), h('p', { class: 'small pre mt-8' }, c.subject)) : null,
+    r.participation ? h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Участие в други организации (' + r.participation.length + ')'),
+      h('p', { class: 'small muted m-0' }, 'Дружества и сдружения, в които организацията е собственик, съдружник, член на органите на управление или контрол.'),
+      r.participationError ? h('p', { class: 'warn-text small' }, r.participationError) : orgList(r.participation)) : null,
+    (c.fields || []).length ? h('details', { class: 'card' }, h('summary', null, 'Всички вписани обстоятелства (' + c.fields.length + ')'),
+      table(['Обстоятелство', 'Стойност', 'Вписано'], c.fields.map(f => h('tr', null, h('td', { class: 'small' }, f.label), h('td', { class: 'small pre' }, f.value), h('td', { class: 'small nowrap' }, fmtDate(f.since)))))) : null,
+    h('p', { class: 'small muted' }, 'Проверено ' + fmtTime(r.at) + (r.cached ? ' (от последните 12 часа)' : '') + '. Източници: Агенция по вписванията (Търговски регистър и регистър на ЮЛНЦ) и регистър БУЛСТАТ.'));
+
+  // стандартният адрес и действията – след като се сглоби адресът
+  registryParty(r).then(p => {
+    if (!p) { adrBox.replaceChildren(h('p', { class: 'small muted m-0' }, '—')); return; }
+    adrBox.replaceChildren(kv([['Адрес', p.address || '—'], ['Седалище / област', [p.seat, p.oblast && 'обл. ' + p.oblast].filter(Boolean).join(', ') || '—']]),
+      c.seat && c.seat !== p.address ? h('p', { class: 'small muted m-0' }, 'В регистъра: ' + c.seat) : null,
+      !p.addressMatched ? h('p', { class: 'small warn-text m-0' }, 'Населеното място не е намерено в списъка – проверете адреса.') : null);
+    if (opts.fill) {
+      actions.append(h('button', { type: 'button', class: 'btn primary', onclick: () => opts.fill(p) }, 'Попълни данните от регистъра'));
+      return;
+    }
+    if (can('addressees')) actions.append(h('button', { type: 'button', class: 'btn primary', title: 'Записва организацията в „Адресати“ с адреса, седалището и областта по правилата на системата', onclick: async e => {
+      e.target.disabled = true;
+      try {
+        const list = (await api('addressee.list', { person: curCode || '' })).addressees;
+        const cur = list.find(a => a.eik === p.eik);
+        await api('addressee.save', Object.assign({}, p, { id: cur ? cur._id : '', type: cur ? cur.type : p.type, person: curCode || '' }));
+        toast(cur ? 'Адресатът е обновен с данните от регистъра.' : 'Добавен в „Адресати“.');
+      } catch (ex) { toast(ex.message); e.target.disabled = false; }
+    } }, 'Добави в адресати'));
+    actions.append(h('button', { type: 'button', class: 'btn', onclick: async () => {
+      try { await navigator.clipboard.writeText(partyText(p)); toast('Данните са копирани.'); } catch (_) { toast('Копирането не е разрешено.'); }
+    } }, 'Копирай данните'));
+    if (c.link) actions.append(h('a', { class: 'btn', href: c.link, target: '_blank', rel: 'noopener noreferrer' }, 'Търговски регистър ↗'));
+    if (b.link) actions.append(h('a', { class: 'btn', href: b.link, target: '_blank', rel: 'noopener noreferrer' }, 'БУЛСТАТ ↗'));
+    if (opts.refresh) actions.append(h('button', { type: 'button', class: 'btn', title: 'Без запомнения резултат', onclick: opts.refresh }, 'Провери наново'));
+  });
+  return out;
+}
+
+/* проверка по ЕИК/БУЛСТАТ от форма; fill(данни) – попълва формата: първо се вижда какво точно ще се попълни */
 async function verifyDialog(eik, fill) {
-  const box = h('div', null, h('p', { class: 'loading' }, 'Проверка в Търговския регистър и регистър БУЛСТАТ…'));
+  const box = h('div', null, h('p', { class: 'loading' }, 'Проверка в Търговския регистър, регистъра на ЮЛНЦ и регистър БУЛСТАТ…'));
   const dlg = dialog('Проверка на ' + eik, h('div', { class: 'stack' }, box,
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Затвори'))), { wide: true });
   try {
     const r = await api('verify.eik', { eik });
-    const c = r.cr || {}, b = r.bulstat || {};
-    const data = c.found || b.found ? {
-      name: (c.fullName || c.name || b.name || '').replace(/^"([^"]+)"\s*(.*)$/, (m, n, f) => (f ? n + ' ' + f : n)),
-      regBasis: c.found ? boot.lists.regBasis[1] : boot.lists.regBasis[2], address: c.seat || b.address || '', email: c.email || '',
-      rep: ((c.representatives || b.management || '').split('\n')[0] || '').replace(/, Държава: .*$/, '').replace(/\s*-\s*[^-]+$/, '')
-    } : null;
-    box.replaceChildren(verifyResult(r), fill && data ? h('div', { class: 'actions mt-8' }, h('button', { type: 'button', class: 'btn primary', onclick: () => { fill(data); dlg.close(); toast('Данните са попълнени от регистъра – проверете ги.'); } }, 'Попълни данните от регистъра'),
-      h('span', { class: 'small muted' }, 'Попълва наименованието, вида регистрация, адреса' + (data.email ? ', имейла' : '') + ' и представителя (ако има такова поле).')) : null);
+    box.replaceChildren(verifyResult(r, fill ? { fill: p => {
+      const preview = kv([['Име или наименование', p.name], ['Регистрация', p.regBasis], ['Седалище', p.seat], ['Област', p.oblast], ['Адрес', p.address], ['Имейл', p.email], ['Телефон', p.phone],
+        ['Представлява се от', [p.rep, p.repPosition].filter(Boolean).join(' – ')]]);
+      const ok = h('button', { type: 'button', class: 'btn primary', onclick: () => { fill(p); d2.close(); dlg.close(); toast('Данните са попълнени от регистъра – проверете ги.'); } }, 'Попълни');
+      const d2 = dialog('Ще се попълни', h('div', { class: 'stack' }, h('p', { class: 'small muted' }, 'Полетата, които ги има във формата, ще се заменят с тези стойности. Можете да ги промените след това.'), preview,
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => d2.close() }, 'Отказ'), ok)));
+    } } : {}));
   } catch (e) { box.replaceChildren(h('p', { class: 'err' }, e.message)); }
 }
 
@@ -2011,7 +2093,7 @@ function verifyView(query) {
     h('button', { class: 'btn sm' + (k === mode ? ' primary' : ''), onclick: () => { location.hash = '#/verify' + (k === 'person' ? '?mode=person' : ''); } }, label)));
   const out = h('div');
   if (mode === 'person') {
-    const name = h('input', { type: 'text', maxlength: 120, placeholder: 'Име (поне собствено и фамилно)', 'aria-label': 'Име', autocomplete: 'off' });
+    const name = h('input', { type: 'text', maxlength: 120, placeholder: 'Име (поне собствено и фамилно)', 'aria-label': 'Име', autocomplete: 'off', value: q.get('name') || '' });
     const egn = h('input', { type: 'password', inputmode: 'numeric', maxlength: 10, placeholder: 'ЕГН (по желание)', 'aria-label': 'ЕГН', autocomplete: 'off' });
     const birth = h('input', { type: 'date', min: '1900-01-01', max: todayIso(), 'aria-label': 'Дата на раждане (по желание)', title: 'Дата на раждане (по желание) – стеснява търсенето в регистър БУЛСТАТ' });
     const hist = h('input', { type: 'checkbox' });
@@ -2059,6 +2141,7 @@ function verifyView(query) {
       h('div', { class: 'card stack mb-16' }, h('div', { class: 'filters m-0' }, name, birth, egn, h('button', { class: 'btn primary', onclick: run }, 'Търси')),
         h('label', { class: 'check' }, hist, h('span', null, 'Включи и минали участия (заличени обстоятелства)'))),
       out);
+    if (name.value) run();
     return;
   }
   const input = h('input', { type: 'text', maxlength: 120, placeholder: 'ЕИК/код по БУЛСТАТ (9 или 13 цифри) или наименование', 'aria-label': 'ЕИК/БУЛСТАТ или наименование', value: q.get('eik') || q.get('name') || '' });
@@ -2068,17 +2151,28 @@ function verifyView(query) {
     if (/^\d+$/.test(eik)) {
       if (!/^(\d{9}|\d{13})$/.test(eik)) { out.replaceChildren(); return toast('ЕИК/БУЛСТАТ е от 9 или 13 цифри.'); }
       history.replaceState(null, '', '#/verify?eik=' + eik);
-      try { out.replaceChildren(verifyResult(await api('verify.eik', { eik, fresh: !!fresh }))); } catch (e) { out.replaceChildren(h('p', { class: 'err' }, e.message)); }
+      try {
+        const r = await api('verify.eik', { eik, fresh: !!fresh });
+        out.replaceChildren(verifyResult(r, { refresh: () => run(true) }));
+        const c = r.cr || {}, b = r.bulstat || {};
+        if (c.found || b.found) { recentAdd({ k: 'eik', v: eik, label: c.displayName || b.displayName || c.name || b.name }); drawRecent(); }
+      } catch (e) { out.replaceChildren(h('p', { class: 'err' }, e.message)); }
       return;
     }
     if (v.replace(/[^\p{L}\p{N}]/gu, '').length < 3) { out.replaceChildren(); return toast('Въведете поне 3 букви от наименованието.'); }
     history.replaceState(null, '', '#/verify?name=' + encodeURIComponent(v));
-    try { out.replaceChildren(nameResult(await api('verify.name', { name: v, fresh: !!fresh }))); } catch (e) { out.replaceChildren(h('p', { class: 'err' }, e.message)); }
+    try { out.replaceChildren(nameResult(await api('verify.name', { name: v, fresh: !!fresh }))); recentAdd({ k: 'name', v, label: '„' + v + '“' }); drawRecent(); } catch (e) { out.replaceChildren(h('p', { class: 'err' }, e.message)); }
   };
   input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+  const recentBox = h('div', { class: 'recent-chips' });
+  const drawRecent = () => {
+    const list = recentGet();
+    recentBox.replaceChildren(...(list.length ? [h('span', { class: 'small muted' }, 'Последни:'), ...list.map(x => h('button', { type: 'button', class: 'chip', title: x.k === 'eik' ? 'ЕИК ' + x.v : 'Търсене по наименование', onclick: () => { input.value = x.v; run(); } }, x.label || x.v))] : []));
+  };
+  drawRecent();
   setView(head('Проверки в регистрите'), tabs,
     h('p', { class: 'small muted mb-12' }, 'Актуално състояние в Търговския регистър и регистъра на ЮЛНЦ (Агенция по вписванията) и в регистър БУЛСТАТ: наименование, правна форма, седалище и адрес, имейл, представители, състояние (вписан, заличен, в ликвидация, несъстоятелност), принадлежност и участие в други организации. Търси се по ЕИК/БУЛСТАТ или по част от наименованието – от списъка изберете организацията за пълна проверка.'),
-    h('div', { class: 'card stack mb-16' }, h('div', { class: 'filters m-0' }, input, h('button', { class: 'btn primary', onclick: () => run() }, 'Провери'), h('button', { class: 'btn', title: 'Без запомнения резултат', onclick: () => run(true) }, 'Провери наново'))),
+    h('div', { class: 'card stack mb-16' }, h('div', { class: 'filters m-0' }, input, h('button', { class: 'btn primary', onclick: () => run() }, 'Провери')), recentBox),
     out);
   if (input.value) run();
 }
@@ -2117,7 +2211,7 @@ function enhanceParty(root, prefix = '') {
     const check = h('button', { type: 'button', class: 'btn sm verify-btn', onclick: () => {
       const v = eik.value.replace(/\D/g, '');
       if (!/^(\d{9}|\d{13})$/.test(v)) return toast('Въведете ЕИК/БУЛСТАТ (9 или 13 цифри).');
-      verifyDialog(v, d => { set('name', d.name); set('regBasis', d.regBasis); set('address', d.address); set('email', d.email); set('rep', d.rep); });
+      verifyDialog(v, d => { ['name', 'regBasis', 'seat', 'oblast', 'address', 'email', 'phone', 'rep', 'repPosition'].forEach(k => set(k, d[k])); });
     } }, 'Провери в регистрите');
     eik.closest('label').append(links, check);
     sync();

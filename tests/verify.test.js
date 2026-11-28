@@ -161,3 +161,29 @@ test('БУЛСТАТ – свързаност на физическо лице (
   assert.ok(urls.some(u => /rpt3\.rptdesign&cyrNames=%D0%98%D0%92%D0%90%D0%9D%20.*&birthDate=1975-01-01/.test(u)));
   assert.equal((await admin.call('verify.person', { name: 'Иван Петров', birth: '1975-13-01' })).error, 'value');
 });
+
+test('ЮЛНЦ в регистъра: представляващ (10а) и орган на управление (12д) с мандат, адрес на части, наименование по правилата на системата', async () => {
+  const { parseDeed, displayName, bulstatAddressParts } = await import('../worker/src/verify.js');
+  const f = (code, html) => ({ nameCode: code, htmlData: "<p class='field-text'>" + html + '</p>' });
+  const deed = { deedStatus: 1, companyName: 'ПРОСВЕТА ЗА ДЕМОКРАЦИЯ', uic: '208660971', legalForm: 24, sections: [{ nameCode: 'CR_GL_GENERAL_STATUS_L', subDeeds: [{ groups: [{ fields: [
+    f('CR_F_3_L', 'Сдружение'),
+    f('CR_F_5_L', 'Държава: БЪЛГАРИЯ<br/>Област: Плевен, Община: Долни Дъбник<br/>Населено място: гр. Долни Дъбник, п.к. 5870<br/>бул./ул. ГЕНЕРАЛ СКОБЕЛЕВ № 29 Телефон: +359 877 699 609<br/>Адрес на електронна поща: office@dei4bg.org , Интернет страница: https://www.dei4bg.org/'),
+    f('CR_F_10a_L', 'ФИЛИП АЛЕКСАНДРОВ ЦВЕТКОВ, Държава: БЪЛГАРИЯ, Длъжност: Изпълнителен директор'),
+    f('CR_F_12g_L', 'ОБЩО СЪБРАНИЕ Изпълнителен директор'),
+    f('CR_F_12d_L', 'Дата на изтичане на мандата: 21.01.2031 г. Наименование на органа на управление: Изпълнителен директор<br/>ФИЛИП АЛЕКСАНДРОВ ЦВЕТКОВ, Държава: БЪЛГАРИЯ')
+  ] }] }] }] };
+  const r = parseDeed(deed, { CR_F_10a_L: '10а. Представляващи', CR_F_12d_L: '12д. Органи на управление' });
+  assert.equal(r.displayName, 'Сдружение „ПРОСВЕТА ЗА ДЕМОКРАЦИЯ“');
+  assert.equal(r.npo, true);
+  assert.deepEqual(r.people.map(p => [p.name, p.role, p.position, p.mandate, p.group]), [
+    ['ФИЛИП АЛЕКСАНДРОВ ЦВЕТКОВ', 'Представляващ', 'Изпълнителен директор', '', 'rep'],
+    ['ФИЛИП АЛЕКСАНДРОВ ЦВЕТКОВ', 'Изпълнителен директор', '', '21.01.2031', 'body']]);
+  assert.match(r.representatives, /ФИЛИП АЛЕКСАНДРОВ ЦВЕТКОВ – Изпълнителен директор/);
+  assert.deepEqual(r.address, { country: 'БЪЛГАРИЯ', oblast: 'Плевен', muni: 'Долни Дъбник', place: 'гр. Долни Дъбник', postcode: '5870', street: 'бул./ул. ГЕНЕРАЛ СКОБЕЛЕВ № 29' });
+  assert.deepEqual([r.email, r.phone, r.web], ['office@dei4bg.org', '+359 877 699 609', 'https://www.dei4bg.org/']);
+  assert.ok(!/Телефон|поща/.test(r.seat));
+  assert.equal(displayName('НАПОИТЕЛНИ СИСТЕМИ', 'Еднолично акционерно дружество'), '„НАПОИТЕЛНИ СИСТЕМИ“ ЕАД');
+  assert.equal(displayName('ИВАН ПЕТРОВ', 'Едноличен търговец'), 'ЕТ „ИВАН ПЕТРОВ“');
+  assert.equal(displayName('ЧИТАЛИЩЕ "СВЕТЛИНА"', 'Народно читалище'), 'ЧИТАЛИЩЕ „СВЕТЛИНА“');
+  assert.deepEqual(bulstatAddressParts('пощенски код 5800, гр.Плевен, жк.СТОРГОЗИЯ №97'), { oblast: '', muni: '', place: 'гр. Плевен', postcode: '5800', street: 'жк.СТОРГОЗИЯ №97' });
+});
