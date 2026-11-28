@@ -3670,14 +3670,22 @@ async function practiceMeta() {
   if (!practiceLists) practiceLists = await api('practice.list', { meta: true });
   return practiceLists;
 }
+const PRAC_INTL = ['Европейски съд по правата на човека', 'Съд на ЕС'];
 const courtTypeGuess = c => {
   const s = String(c || '').toLowerCase();
-  return /конституционен/.test(s) ? 'Конституционен съд' : /върховен административен/.test(s) ? 'Върховен административен съд' : /върховен касационен/.test(s) ? 'Върховен касационен съд'
+  return /правата на човека|еспч|страсбург/.test(s) ? 'Европейски съд по правата на човека' : /европейския съюз|съд на ес|люксембург/.test(s) ? 'Съд на ЕС' : /конституционен/.test(s) ? 'Конституционен съд' : /върховен административен/.test(s) ? 'Върховен административен съд' : /върховен касационен/.test(s) ? 'Върховен касационен съд'
     : /административен/.test(s) ? 'Административен съд' : /апелативен/.test(s) ? 'Апелативен съд' : /окръжен|градски/.test(s) ? 'Окръжен съд' : /районен/.test(s) ? 'Районен съд' : '';
 };
 const caseAbbr = k => /касационно административно/i.test(k || '') ? 'к. адм. д.' : /административно/i.test(k || '') ? 'адм. д.' : /гражданско/i.test(k || '') ? 'гр. д.' : /наказателно/i.test(k || '') ? 'н. д.' : 'д.';
 /* цитат за жалби и становища: „Решение № 6901 от 24.06.2025 г. по к. адм. д. № 1200/2025 г. на Върховния административен съд“ */
 function practiceCite(x) {
+  const type = x.courtType || courtTypeGuess(x.court);
+  const date = x.actDate ? ' от ' + fmtDate(x.actDate) + ' г.' : '';
+  const kind = x.actKind || 'Решение';
+  // ЕСПЧ: „Решение от 25.06.2013 г. на ЕСПЧ по делото „Youth Initiative for Human Rights срещу Сърбия“, жалба № 48135/06“
+  if (type === 'Европейски съд по правата на човека') return kind + date + ' на ЕСПЧ' + (x.caseKind ? ' по делото ' + (/^[„"]/.test(x.caseKind) ? x.caseKind : '„' + x.caseKind + '“') : '') + (x.caseNo ? ', жалба № ' + x.caseNo : '');
+  // СЕС: „Решение от 22.01.2020 г. по дело C-175/18 P, PTC Therapeutics International/EMA“
+  if (type === 'Съд на ЕС') return kind + ' на ' + (/общ съд/i.test(x.court || '') ? 'Общия съд' : 'Съда на ЕС') + date + (x.caseNo ? ' по дело ' + x.caseNo : '') + (x.caseKind ? ', ' + x.caseKind : '');
   const act = (x.actKind || 'Решение') + (x.actNo ? ' № ' + x.actNo : '') + (x.actDate ? ' от ' + fmtDate(x.actDate) + ' г.' : '');
   const cs = x.caseNo ? ' по ' + caseAbbr(x.caseKind) + ' № ' + x.caseNo + (x.caseYear ? '/' + x.caseYear + ' г.' : '') : '';
   const court = String(x.court || '').replace(/^Върховен административен съд$/, 'Върховния административен съд').replace(/^Върховен касационен съд$/, 'Върховния касационен съд')
@@ -3784,7 +3792,7 @@ async function practiceEditView(no) {
           F('actNo', '№ на акта', { max: 30 }),
           F('actDate', 'Дата на акта', { type: 'date', req: true }),
           F('inPower', 'В сила от', { type: 'date' }),
-          F('caseKind', 'Вид дело', { max: 120, placeholder: 'напр. Административно дело' }),
+          F('caseKind', 'Вид дело', { max: 250, placeholder: 'напр. Административно дело' }),
           F('caseNo', '№ на дело', { max: 30 }),
           F('caseYear', 'Година', { max: 4, pattern: '\\d{4}' }),
           F('outcome', 'Резултат', { type: 'select', options: [['', '—']].concat(L.outcomes) }),
@@ -3811,7 +3819,24 @@ async function practiceEditView(no) {
     showText(textManual.on);
     drawCats(v.law || 'ЗДОИ', v.categories || []);
     el('law').addEventListener('change', () => drawCats(el('law').value, []));
-    el('court').addEventListener('change', () => { const t = courtTypeGuess(el('court').value); if (t) el('courtType').value = t; });
+    /* международен съд (ЕСПЧ, СЕС): дело по наименование и № на жалбата/делото, без инстанция и година */
+    const relabel = () => {
+      const intl = PRAC_INTL.includes(el('courtType').value || courtTypeGuess(el('court').value));
+      const lab = (k, t, ph) => { const sp = el(k).closest('label').querySelector('span'); sp.firstChild.textContent = t; el(k).placeholder = ph || ''; };
+      lab('caseKind', intl ? 'Наименование на делото' : 'Вид дело', intl ? 'напр. Youth Initiative for Human Rights срещу Сърбия' : 'напр. Административно дело');
+      lab('caseNo', intl ? (el('courtType').value === 'Съд на ЕС' ? 'Дело №' : 'Жалба №') : '№ на дело', intl ? (el('courtType').value === 'Съд на ЕС' ? 'напр. C-175/18 P' : 'напр. 48135/06') : '');
+      lab('actNo', intl ? '№ на акта (ако има)' : '№ на акта');
+      el('instance').closest('label').hidden = intl; el('caseYear').closest('label').hidden = intl;
+      if (intl) { el('instance').value = ''; el('caseYear').value = ''; }
+    };
+    el('court').addEventListener('change', () => { const t = courtTypeGuess(el('court').value); if (t) el('courtType').value = t; relabel(); });
+    el('courtType').addEventListener('change', () => {
+      const t = el('courtType').value;
+      if (t === 'Европейски съд по правата на човека' && !el('court').value) el('court').value = t;
+      if (t === 'Съд на ЕС' && !el('court').value) el('court').value = 'Съд на Европейския съюз';
+      relabel();
+    });
+    relabel();
     const set = (k, val) => { if (val !== undefined && val !== null && el(k)) el(k).value = val; };
 
     /* 1. ЕПЕП: дело → актове → текст */

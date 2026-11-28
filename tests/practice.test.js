@@ -68,6 +68,9 @@ test('съдебна практика: текст от HTML (UTF-16), подск
   assert.ok(!/Председател/.test(g.dispositive));
   assert.equal(courtTypeOf('Административен съд - София-град'), 'Административен съд');
   assert.equal(courtTypeOf('Софийски градски съд'), 'Окръжен съд');
+  assert.equal(courtTypeOf('Европейски съд по правата на човека'), 'Европейски съд по правата на човека');
+  assert.equal(courtTypeOf('Общ съд на Европейския съюз'), 'Съд на ЕС');
+  assert.equal(instanceOf('Съд на Европейския съюз', ''), '');
   assert.equal(instanceOf('Върховен административен съд', 'Касационно административно дело'), 'Касационна инстанция');
   assert.equal(instanceOf('Административен съд - Варна', 'Административно дело'), 'Първа инстанция');
   const pv = parseActPreview(PREVIEW);
@@ -155,6 +158,13 @@ test('съдебна практика: от ЕПЕП, предложение, о
   // администраторът добавя направо одобрено (АПК)
   const ap = await admin.call('practice.save', { law: 'АПК', categories: ['Разноски и юрисконсултско възнаграждение (чл. 143)'], court: 'Административен съд – Варна', actKind: 'Определение', actNo: '55', actDate: '2025-01-10', title: 'Разноски при оттегляне' });
   assert.equal(ap.status, 'Одобрена');
+  // международен съд: ЕСПЧ – без инстанция и година, жалба №, наименование на делото
+  const ech = await admin.call('practice.save', { law: 'ЗДОИ', categories: ['Право на достъп и правен интерес (чл. 4)'], courtType: 'Европейски съд по правата на човека', court: 'Европейски съд по правата на човека',
+    actKind: 'Решение (Голямо отделение)', actDate: '2016-11-08', caseNo: '18030/11', caseKind: 'Магяр Хелшинки Бизотшаг срещу Унгария', title: 'Достъпът до информация е част от свободата на изразяване (чл. 10 ЕКПЧ)' });
+  assert.equal(ech.ok, true, JSON.stringify(ech));
+  const eg = (await other.call('practice.get', { no: ech.no })).item;
+  assert.equal(eg.courtType, 'Европейски съд по правата на човека');
+  assert.equal(eg.instance, '');
   // ръчен текст (без ЕПЕП или PDF) се пази – в две колони
   const man = await admin.call('practice.save', { law: 'АПК', categories: ['Държавна такса'], court: 'Административен съд – Русе', actKind: 'Определение', actNo: '7', actDate: '2025-02-01', title: 'Такса', text: 'я'.repeat(70000) });
   assert.equal((await other.call('practice.get', { no: man.no })).item.text.length, 70000);

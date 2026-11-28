@@ -66,6 +66,12 @@ export const PRACTICE_CATEGORIES = {
 export const COURT_TYPES = ['Конституционен съд', 'Върховен административен съд', 'Върховен касационен съд', 'Административен съд', 'Апелативен съд', 'Окръжен съд', 'Районен съд', 'Съд на ЕС', 'Европейски съд по правата на човека', 'Друг'];
 export const PRACTICE_OUTCOMES = ['Уважена жалба (отменен отказ)', 'Частично уважена', 'Отхвърлена жалба', 'Оставена без разглеждане / прекратено', 'Оставено в сила', 'Отменено от горната инстанция', 'Тълкувателно решение', 'Друго'];
 export const PRACTICE_STATUSES = ['Чака одобрение', 'Одобрена', 'Отхвърлена'];
+/* съдилища извън съдебната система на Република България (и КС) – за подсказките */
+export const INTL_COURTS = ['Европейски съд по правата на човека', 'Съд на Европейския съюз', 'Общ съд на Европейския съюз', 'Конституционен съд на Република България'];
+export const INTL_TYPES = ['Европейски съд по правата на човека', 'Съд на ЕС'];
+/* видове актове: българските (без протокол и изпълнителен лист) и на международните съдилища */
+export const PRACTICE_ACT_KINDS = ACT_KINDS.filter(k => !['Протокол', 'Изпълнителен лист'].includes(k))
+  .concat(['Решение (Голямо отделение)', 'Решение за допустимост', 'Преюдициално заключение', 'Заключение на генералния адвокат', 'Консултативно мнение']);
 
 export function courtTypeOf(court) {
   const c = String(court || '').toLowerCase();
@@ -76,12 +82,13 @@ export function courtTypeOf(court) {
   if (/апелативен/.test(c)) return 'Апелативен съд';
   if (/окръжен|градски/.test(c)) return 'Окръжен съд';
   if (/районен/.test(c)) return 'Районен съд';
-  if (/европейския съюз|съд на ес/.test(c)) return 'Съд на ЕС';
-  if (/правата на човека|еспч/.test(c)) return 'Европейски съд по правата на човека';
+  if (/правата на човека|еспч|страсбург/.test(c)) return 'Европейски съд по правата на човека';
+  if (/европейския съюз|съд на ес|сес|люксембург/.test(c)) return 'Съд на ЕС';
   return court ? 'Друг' : '';
 }
 /* инстанцията по съда и вида на делото */
 export function instanceOf(court, caseKind) {
+  if (INTL_TYPES.includes(courtTypeOf(court))) return '';
   if (/касационно/i.test(caseKind || '') || /^Върховен/.test(courtTypeOf(court))) return 'Касационна инстанция';
   if (/въззивно/i.test(caseKind || '') || courtTypeOf(court) === 'Апелативен съд') return 'Въззивна инстанция';
   return court ? 'Първа инстанция' : '';
@@ -313,8 +320,8 @@ function fieldsOf(d) {
     law, categories: [...new Set(cats)].join('; '), court,
     courtType: d.courtType ? oneOf(d.courtType, COURT_TYPES, 'Вид съд') : courtTypeOf(court),
     instance: d.instance ? oneOf(d.instance, COURT_INSTANCE, 'Инстанция') : '',
-    actKind: oneOf(d.actKind || 'Решение', ACT_KINDS, 'Вид акт'), actNo: line(d.actNo, 30), actDate: isoDate(d.actDate, 'Дата на акта'), inPower: isoDate(d.inPower, 'В сила от'),
-    caseKind: line(d.caseKind, 120), caseNo: line(d.caseNo, 30), caseYear: line(d.caseYear, 4),
+    actKind: oneOf(d.actKind || 'Решение', PRACTICE_ACT_KINDS, 'Вид акт'), actNo: line(d.actNo, 30), actDate: isoDate(d.actDate, 'Дата на акта'), inPower: isoDate(d.inPower, 'В сила от'),
+    caseKind: line(d.caseKind, 250), caseNo: line(d.caseNo, 30), caseYear: line(d.caseYear, 4),
     panel: line(d.panel, 250), parties: str(d.parties, 2000),
     title: line(d.title, 250), summary: str(d.summary, 20000), dispositive: str(d.dispositive, 8000),
     articles: line(d.articles, 250), keywords: line(d.keywords, 250),
@@ -344,7 +351,7 @@ export async function practiceList(d, ctx, app) {
   const ed = editorOf(ctx);
   const lists = {
     editor: ed, laws: PRACTICE_LAWS, categories: PRACTICE_CATEGORIES, courtTypes: COURT_TYPES, outcomes: PRACTICE_OUTCOMES,
-    statuses: PRACTICE_STATUSES, actKinds: ACT_KINDS, instances: COURT_INSTANCE, courts: COURTS
+    statuses: PRACTICE_STATUSES, actKinds: PRACTICE_ACT_KINDS, instances: COURT_INSTANCE, courts: COURTS.concat(INTL_COURTS), intlTypes: INTL_TYPES
   };
   if (d.meta === true) return lists;
   const q = line(d.q, 200).toLowerCase();
