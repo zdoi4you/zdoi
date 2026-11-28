@@ -165,6 +165,12 @@ test('съдебна практика: от ЕПЕП, предложение, о
   const eg = (await other.call('practice.get', { no: ech.no })).item;
   assert.equal(eg.courtType, 'Европейски съд по правата на човека');
   assert.equal(eg.instance, '');
+  // задължителна практика: тълкувателни решения и решения на КС – със значение за ЗДОИ/АПК
+  const tr = await admin.call('practice.save', { law: 'Тълкувателни и КС', categories: ['Тълкувателно решение на ВАС', 'Значение за ЗДОИ', 'Значение за АПК'], court: 'Върховен административен съд',
+    actKind: 'Тълкувателно решение', actNo: '2', actDate: '2016-06-02', caseKind: 'Тълкувателно дело', caseNo: '2', caseYear: '2016', outcome: 'Дава задължително тълкуване', title: 'Съдебната практика по ЗДОИ' });
+  assert.equal(tr.ok, true, JSON.stringify(tr));
+  assert.equal((await admin.call('practice.save', { law: 'Тълкувателни и КС', categories: ['Мълчалив отказ'], court: 'ВАС', actDate: '2016-06-02', title: 'x' })).ok, false);
+  assert.equal(guessFromText('Р Е Ш Е Н И Е № 3 КОНСТИТУЦИОННИЯТ СЪД в състав…').law, 'Тълкувателни и КС');
   // ръчен текст (без ЕПЕП или PDF) се пази – в две колони
   const man = await admin.call('practice.save', { law: 'АПК', categories: ['Държавна такса'], court: 'Административен съд – Русе', actKind: 'Определение', actNo: '7', actDate: '2025-02-01', title: 'Такса', text: 'я'.repeat(70000) });
   assert.equal((await other.call('practice.get', { no: man.no })).item.text.length, 70000);

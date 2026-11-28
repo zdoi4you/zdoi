@@ -3676,7 +3676,9 @@ const courtTypeGuess = c => {
   return /правата на човека|еспч|страсбург/.test(s) ? 'Европейски съд по правата на човека' : /европейския съюз|съд на ес|люксембург/.test(s) ? 'Съд на ЕС' : /конституционен/.test(s) ? 'Конституционен съд' : /върховен административен/.test(s) ? 'Върховен административен съд' : /върховен касационен/.test(s) ? 'Върховен касационен съд'
     : /административен/.test(s) ? 'Административен съд' : /апелативен/.test(s) ? 'Апелативен съд' : /окръжен|градски/.test(s) ? 'Окръжен съд' : /районен/.test(s) ? 'Районен съд' : '';
 };
-const caseAbbr = k => /касационно административно/i.test(k || '') ? 'к. адм. д.' : /административно/i.test(k || '') ? 'адм. д.' : /гражданско/i.test(k || '') ? 'гр. д.' : /наказателно/i.test(k || '') ? 'н. д.' : 'д.';
+const LAW_LABEL = { 'ЗДОИ': 'Практика по ЗДОИ', 'АПК': 'Практика по АПК', 'Тълкувателни и КС': 'Тълкувателни решения и решения на КС' };
+const LAW_SHORT = { 'Тълкувателни и КС': 'ТР / КС' };
+const caseAbbr = k => /тълкувателно/i.test(k || '') ? 'тълк. д.' : /конституционно/i.test(k || '') ? 'к. д.' : /касационно административно/i.test(k || '') ? 'к. адм. д.' : /административно/i.test(k || '') ? 'адм. д.' : /гражданско/i.test(k || '') ? 'гр. д.' : /наказателно/i.test(k || '') ? 'н. д.' : 'д.';
 /* цитат за жалби и становища: „Решение № 6901 от 24.06.2025 г. по к. адм. д. № 1200/2025 г. на Върховния административен съд“ */
 function practiceCite(x) {
   const type = x.courtType || courtTypeGuess(x.court);
@@ -3731,17 +3733,18 @@ async function practiceView(query) {
       && (!local() || textQ.toLowerCase() === local() || [x.no, x.title, x.court, x.caseNo, x.actNo, x.articles, x.keywords, x.categories.join(' '), x.summary].join(' ').toLowerCase().includes(local())));
     const draw = () => {
       const pool = base();
-      const rows = pool.filter(x => (!st.law || x.law === st.law) && (!st.cat || x.categories.includes(st.cat)));
+      const bindsFor = (x, law) => x.law === 'Тълкувателни и КС' && x.categories.includes('Значение за ' + law);
+      const rows = pool.filter(x => (!st.law || x.law === st.law || (!st.cat && bindsFor(x, st.law))) && (!st.cat || x.categories.includes(st.cat)));
       const pick = (law, cat) => { st.law = law; st.cat = cat; sync(); draw(); };
       const link = (law, cat, label, n) => h('button', { type: 'button', class: 'prac-cat' + (st.law === law && st.cat === cat ? ' on' : ''), onclick: () => pick(law, cat) }, h('span', null, label), h('span', { class: 'n' }, String(n)));
       side.replaceChildren(link('', '', 'Цялата практика', pool.length), ...r.laws.map(law => {
         const inLaw = pool.filter(x => x.law === law);
-        return h('div', { class: 'prac-law' }, link(law, '', law === 'ЗДОИ' ? 'Практика по ЗДОИ' : 'Практика по АПК', inLaw.length),
+        return h('div', { class: 'prac-law' }, link(law, '', LAW_LABEL[law] || law, inLaw.length),
           h('div', { class: 'prac-sub' }, r.categories[law].map(c => ({ c, n: inLaw.filter(x => x.categories.includes(c)).length })).filter(o => o.n || (st.law === law && st.cat === o.c)).map(o => link(law, o.c, o.c, o.n))));
       }));
       info.textContent = rows.length + ' ' + (rows.length === 1 ? 'акт' : 'акта') + (textQ ? ' с „' + textQ + '“ (вкл. в текста)' : '') + (st.cat ? ' · ' + st.cat : st.law ? ' · ' + st.law : '');
       box.replaceChildren(...(rows.length ? rows.map(x => h('a', { class: 'card prac-item', href: '#/practice/' + encodeURIComponent(x.no) + (textQ ? '?q=' + encodeURIComponent(textQ) : '') },
-        h('div', { class: 'prac-top' }, h('span', { class: 'pill info' }, x.law), h('span', { class: 'pill' }, x.courtType || '—'),
+        h('div', { class: 'prac-top' }, h('span', { class: 'pill info' }, LAW_SHORT[x.law] || x.law), h('span', { class: 'pill' }, x.courtType || '—'),
           x.outcome ? h('span', { class: 'pill ' + (OUTCOME_PILL[x.outcome] || '') }, x.outcome) : null,
           x.status !== 'Одобрена' ? h('span', { class: 'pill ' + PRACTICE_PILL[x.status] }, x.status) : null, h('span', { class: 'small muted ml-auto' }, x.no)),
         h('h3', null, x.title),
@@ -3784,7 +3787,7 @@ async function practiceEditView(no) {
     const form = h('form', { class: 'stack' },
       h('section', { class: 'card stack' }, h('h2', null, '2. Съдебният акт'),
         h('div', { class: 'form-grid' },
-          F('law', 'Закон', { type: 'select', options: L.laws, req: true }),
+          F('law', 'Група', { type: 'select', options: L.laws.map(l => [l, LAW_LABEL[l] || l]), req: true }),
           F('courtType', 'Вид съд', { type: 'select', options: [['', '— по съда —']].concat(L.courtTypes) }),
           F('court', 'Съд', { req: true, list: 'prac-courts', max: 200 }),
           F('instance', 'Инстанция', { type: 'select', options: [['', '—']].concat(L.instances) }),
@@ -3958,7 +3961,7 @@ async function practicePage(no, query) {
             x.text || x.live ? [textNote, textFind, textBox] : h('p', { class: 'empty' }, 'Текстът не е въведен.', x.fileUrl ? [' ', h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът в ЕПЕП ↗')] : null))),
         h('div', { class: 'stack' },
           h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Данни'), h('span', { class: 'pill ' + (PRACTICE_PILL[x.status] || '') }, x.status)),
-            kv([['№', x.no], ['Закон', x.law], ['Категории', h('div', { class: 'chips' }, x.categories.map(c => h('a', { class: 'chip', href: '#/practice?law=' + encodeURIComponent(x.law) + '&cat=' + encodeURIComponent(c) }, c)))],
+            kv([['№', x.no], ['Група', LAW_LABEL[x.law] || x.law], ['Категории', h('div', { class: 'chips' }, x.categories.map(c => h('a', { class: 'chip', href: '#/practice?law=' + encodeURIComponent(x.law) + '&cat=' + encodeURIComponent(c) }, c)))],
               ['Вид съд', x.courtType], ['Съд', x.court], ['Инстанция', x.instance], ['Акт', (x.actKind || '') + (x.actNo ? ' № ' + x.actNo : '')], ['Дата', fmtDate(x.actDate)], ['В сила от', x.inPower ? fmtDate(x.inPower) : ''],
               ['Дело', x.caseNo ? (x.caseKind || 'Дело') + ' № ' + x.caseNo + (x.caseYear ? '/' + x.caseYear : '') : ''], ['Съдебен състав', x.panel], ['Страни', x.parties ? h('div', { class: 'pre small' }, x.parties) : ''],
               ['Резултат', x.outcome ? h('span', { class: 'pill ' + (OUTCOME_PILL[x.outcome] || '') }, x.outcome) : ''], ['Разпоредби', x.articles], ['Ключови думи', x.keywords],
