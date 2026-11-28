@@ -87,6 +87,16 @@ export const SCHEMA = {
   ticketMsgs: ['ADM Тикети – съобщения', {
     no: ['Тикет', 'index'], at: ['Време'], user: ['Потребител'], text: ['Текст', 'long'], internal: ['Вътрешно'], kind: ['Вид']
   }, r => r.no + ' ' + r.user],
+  /* съдебна практика по ЗДОИ и АПК – предлага се от всеки, вижда се от всички след одобрение (право „practice“) */
+  practice: ['ADM Съдебна практика', {
+    no: ['№', 'index'], status: ['Статус'], law: ['Закон'], categories: ['Категории'], courtType: ['Вид съд'], court: ['Съд'], instance: ['Инстанция'],
+    actKind: ['Вид акт'], actNo: ['№ на акта'], actDate: ['Дата на акта'], inPower: ['В сила от'],
+    caseKind: ['Вид дело'], caseNo: ['№ на дело'], caseYear: ['Година на делото'], panel: ['Съдебен състав'], parties: ['Страни', 'long'],
+    title: ['Теза (заглавие)'], summary: ['Резюме', 'long'], dispositive: ['Диспозитив', 'long'], articles: ['Разпоредби'], keywords: ['Ключови думи'],
+    outcome: ['Резултат'], related: ['Свързани актове', 'long'], epepCase: ['ЕПЕП – дело (ID)'], epepAct: ['ЕПЕП – акт (ID)'], fileUrl: ['Файл в ЕПЕП'], sourceUrl: ['Източник'],
+    text: ['Текст на акта', 'long'], text2: ['Текст на акта (продължение)', 'long'],
+    by: ['Предложил', 'index'], at: ['Предложен'], updatedAt: ['Променен'], reviewedBy: ['Одобрил/отказал'], reviewedAt: ['Прегледан на'], reviewNote: ['Бележка при прегледа', 'long']
+  }, r => r.no + ' ' + r.title],
   log: ['ADM Дневник', {
     at: ['Време'], actor: ['Потребител'], action: ['Действие'], ref: ['Обект'], details: ['Подробности', 'long'], ip: ['IP адрес']
   }, r => r.action],
@@ -96,7 +106,7 @@ export const SCHEMA = {
 };
 
 /* сменя се при нови списъци или колони: Cron-ът тогава обновява структурата в SharePoint */
-export const SCHEMA_VER = '2026-11-23';
+export const SCHEMA_VER = '2026-11-29';
 
 export const colName = key => 'z' + key[0].toUpperCase() + key.slice(1);
 export const tableKeys = Object.keys(SCHEMA);

@@ -311,6 +311,7 @@ const ICON = {
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   fold: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/>',
+  gavel: '<path d="m14 13-8.5 8.5a2.1 2.1 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
   ticket: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>'
 };
 function icon(name, cls) {
@@ -333,6 +334,7 @@ const NAV = () => [
   ], false],
   ['Справочници', [
     ['#/addressees', 'Адресати', 'contacts', true],
+    ['#/practice', 'Съдебна практика', 'gavel', true, 'practice'],
     ['#/verify', 'Проверки в регистрите', 'search', true],
     ['#/calc', 'Калкулатор на срокове', 'calc', true],
     ['#/kep', 'Проверка на КЕП', 'key', true],
@@ -483,11 +485,13 @@ async function refreshCounts(force) {
   countsAt = Date.now();
   try {
     const [d, tk] = await Promise.all([api('dashboard', { person: curCode || '' }), api('ticket.count').catch(() => ({ count: 0 }))]);
+    const pr = await api('practice.count').catch(() => ({ count: 0 }));
     const set = (key, n, cls) => document.querySelectorAll('[data-count="' + key + '"]').forEach(el => { el.textContent = n > 99 ? '99+' : String(n); el.hidden = !n; el.className = 'nav-count ' + (cls || ''); });
     set('requests', d.reqSilent.length, 'bad');
     set('mail', d.unassignedMail, 'warn');
     set('cases', d.overdue.length, 'bad');
     set('tickets', tk.count, 'warn');
+    set('practice', pr.count, 'warn');
   } catch (_) { /* броячите не са важни */ }
 }
 
@@ -3523,7 +3527,7 @@ const PAGE_NAMES = {
   dashboard: 'Табло', requests: 'Заявления', request: 'Заявление', cases: 'Входящ регистър', case: 'Входяща преписка', mail: 'Поща',
   calendar: 'Календар', courts: 'Съдебни дела', court: 'Съдебно дело', register: 'Изходящ регистър', addressees: 'Адресати',
   verify: 'Проверки в регистрите', calc: 'Калкулатор на срокове', kep: 'Проверка на КЕП', departments: 'Отдели', users: 'Потребители и права',
-  persons: 'Лица и достъп', system: 'Система', logins: 'Входове и сесии', log: 'Дневник', profile: 'Моят профил', help: 'Ръководство', tickets: 'Тикети', ticket: 'Тикет'
+  persons: 'Лица и достъп', system: 'Система', logins: 'Входове и сесии', log: 'Дневник', profile: 'Моят профил', help: 'Ръководство', tickets: 'Тикети', ticket: 'Тикет', practice: 'Съдебна практика'
 };
 function pageLabel(hash) {
   const [path, query] = String(hash || '').replace(/^#/, '').split('?');
@@ -3656,6 +3660,282 @@ async function ticketPage(no) {
   } catch (e) { failView(e); }
 }
 
+
+/* ---------- съдебна практика по ЗДОИ и АПК ---------- */
+
+const PRACTICE_PILL = { 'Чака одобрение': 'warn', 'Одобрена': 'ok', 'Отхвърлена': 'bad' };
+const OUTCOME_PILL = { 'Уважена жалба (отменен отказ)': 'ok', 'Частично уважена': 'info', 'Отхвърлена жалба': 'bad', 'Оставено в сила': '', 'Отменено от горната инстанция': 'warn' };
+let practiceLists = null;
+async function practiceMeta() {
+  if (!practiceLists) practiceLists = await api('practice.list', { meta: true });
+  return practiceLists;
+}
+const courtTypeGuess = c => {
+  const s = String(c || '').toLowerCase();
+  return /конституционен/.test(s) ? 'Конституционен съд' : /върховен административен/.test(s) ? 'Върховен административен съд' : /върховен касационен/.test(s) ? 'Върховен касационен съд'
+    : /административен/.test(s) ? 'Административен съд' : /апелативен/.test(s) ? 'Апелативен съд' : /окръжен|градски/.test(s) ? 'Окръжен съд' : /районен/.test(s) ? 'Районен съд' : '';
+};
+const caseAbbr = k => /касационно административно/i.test(k || '') ? 'к. адм. д.' : /административно/i.test(k || '') ? 'адм. д.' : /гражданско/i.test(k || '') ? 'гр. д.' : /наказателно/i.test(k || '') ? 'н. д.' : 'д.';
+/* цитат за жалби и становища: „Решение № 6901 от 24.06.2025 г. по к. адм. д. № 1200/2025 г. на Върховния административен съд“ */
+function practiceCite(x) {
+  const act = (x.actKind || 'Решение') + (x.actNo ? ' № ' + x.actNo : '') + (x.actDate ? ' от ' + fmtDate(x.actDate) + ' г.' : '');
+  const cs = x.caseNo ? ' по ' + caseAbbr(x.caseKind) + ' № ' + x.caseNo + (x.caseYear ? '/' + x.caseYear + ' г.' : '') : '';
+  const court = String(x.court || '').replace(/^Върховен административен съд$/, 'Върховния административен съд').replace(/^Върховен касационен съд$/, 'Върховния касационен съд')
+    .replace(/^Административен съд\s*[-–]\s*/, 'Административен съд – ');
+  return act + cs + (court ? ' на ' + court : '');
+}
+/* текст с отбелязано търсене */
+function marked(text, needle) {
+  const t = String(text || '');
+  if (!needle) return t;
+  const low = t.toLowerCase(), n = needle.toLowerCase(), out = [];
+  let i = 0, j;
+  while ((j = low.indexOf(n, i)) >= 0 && out.length < 2000) { out.push(t.slice(i, j), h('mark', null, t.slice(j, j + n.length))); i = j + n.length; }
+  out.push(t.slice(i));
+  return out;
+}
+
+async function practiceView(query) {
+  loading();
+  const q = new URLSearchParams(query || '');
+  try {
+    const textQ = q.get('q') || '';
+    const r = await api('practice.list', textQ ? { q: textQ } : {});
+    practiceLists = r;
+    const st = { law: q.get('law') || '', cat: q.get('cat') || '', ct: q.get('ct') || '', out: q.get('out') || '', y: q.get('y') || '', st: q.get('st') || '' };
+    const find = h('input', { type: 'search', placeholder: 'Търсене: теза, съд, №, разпоредба… (Enter – и в текста на актовете)', 'aria-label': 'Търсене', value: textQ });
+    const sel = (k, label, opts) => { const s = h('select', { 'aria-label': label }, h('option', { value: '' }, label), opts.map(o => { const [v, t] = pair(o); return h('option', { value: v }, t); })); s.value = st[k]; s.addEventListener('change', () => { st[k] = s.value; sync(); draw(); }); return s; };
+    const years = [...new Set(r.items.map(x => (x.actDate || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+    const ctSel = sel('ct', 'Всички съдилища', r.courtTypes), outSel = sel('out', 'Всякакъв резултат', r.outcomes), ySel = sel('y', 'Всички години', years);
+    const showStatus = r.editor || r.items.some(x => x.status !== 'Одобрена');
+    const stSel = showStatus ? sel('st', 'Всички статуси', r.statuses) : null;
+    const side = h('nav', { class: 'card prac-cats', 'aria-label': 'Категории' });
+    const box = h('div', { class: 'stack' });
+    const info = h('p', { class: 'small muted' });
+    const sync = () => {
+      const p = new URLSearchParams();
+      Object.entries(st).forEach(([k, v]) => { if (v) p.set(k, v); });
+      if (textQ) p.set('q', textQ);
+      history.replaceState(null, '', '#/practice' + (p.toString() ? '?' + p : ''));
+    };
+    const local = () => find.value.trim().toLowerCase();
+    const base = () => r.items.filter(x => (!st.ct || x.courtType === st.ct) && (!st.out || x.outcome === st.out) && (!st.y || (x.actDate || '').startsWith(st.y)) && (!st.st || x.status === st.st)
+      && (!local() || textQ.toLowerCase() === local() || [x.no, x.title, x.court, x.caseNo, x.actNo, x.articles, x.keywords, x.categories.join(' '), x.summary].join(' ').toLowerCase().includes(local())));
+    const draw = () => {
+      const pool = base();
+      const rows = pool.filter(x => (!st.law || x.law === st.law) && (!st.cat || x.categories.includes(st.cat)));
+      const pick = (law, cat) => { st.law = law; st.cat = cat; sync(); draw(); };
+      const link = (law, cat, label, n) => h('button', { type: 'button', class: 'prac-cat' + (st.law === law && st.cat === cat ? ' on' : ''), onclick: () => pick(law, cat) }, h('span', null, label), h('span', { class: 'n' }, String(n)));
+      side.replaceChildren(link('', '', 'Цялата практика', pool.length), ...r.laws.map(law => {
+        const inLaw = pool.filter(x => x.law === law);
+        return h('div', { class: 'prac-law' }, link(law, '', law === 'ЗДОИ' ? 'Практика по ЗДОИ' : 'Практика по АПК', inLaw.length),
+          h('div', { class: 'prac-sub' }, r.categories[law].map(c => ({ c, n: inLaw.filter(x => x.categories.includes(c)).length })).filter(o => o.n || (st.law === law && st.cat === o.c)).map(o => link(law, o.c, o.c, o.n))));
+      }));
+      info.textContent = rows.length + ' ' + (rows.length === 1 ? 'акт' : 'акта') + (textQ ? ' с „' + textQ + '“ (вкл. в текста)' : '') + (st.cat ? ' · ' + st.cat : st.law ? ' · ' + st.law : '');
+      box.replaceChildren(...(rows.length ? rows.map(x => h('a', { class: 'card prac-item', href: '#/practice/' + encodeURIComponent(x.no) + (textQ ? '?q=' + encodeURIComponent(textQ) : '') },
+        h('div', { class: 'prac-top' }, h('span', { class: 'pill info' }, x.law), h('span', { class: 'pill' }, x.courtType || '—'),
+          x.outcome ? h('span', { class: 'pill ' + (OUTCOME_PILL[x.outcome] || '') }, x.outcome) : null,
+          x.status !== 'Одобрена' ? h('span', { class: 'pill ' + PRACTICE_PILL[x.status] }, x.status) : null, h('span', { class: 'small muted ml-auto' }, x.no)),
+        h('h3', null, x.title),
+        h('div', { class: 'small muted' }, practiceCite(x)),
+        x.summary ? h('p', { class: 'prac-sum' }, x.summary.length > 320 ? x.summary.slice(0, 320) + '…' : x.summary) : null,
+        x.hit ? h('p', { class: 'small prac-hit' }, '…', marked(x.hit, textQ), '…') : null,
+        h('div', { class: 'prac-tags' }, x.categories.map(c => h('span', { class: 'chip' }, c)), x.articles ? h('span', { class: 'small muted' }, x.articles) : null)))
+        : [h('div', { class: 'card' }, h('p', { class: 'empty' }, r.items.length ? 'Няма актове по тези условия.' : 'Още няма съдебна практика. „Предложи акт“ – по дело от ЕПЕП или ръчно.'))]));
+    };
+    find.addEventListener('input', draw);
+    find.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const p = new URLSearchParams();
+      Object.entries(st).forEach(([k, v]) => { if (v) p.set(k, v); });
+      if (find.value.trim()) p.set('q', find.value.trim());
+      location.hash = '#/practice' + (p.toString() ? '?' + p : '');
+    });
+    const pending = r.editor ? r.items.filter(x => x.status === 'Чака одобрение').length : 0;
+    setView(head('Съдебна практика', h('a', { class: 'btn primary', href: '#/practice/new' }, 'Предложи акт')),
+      h('p', { class: 'small muted mb-12' }, 'Съдебни актове по ЗДОИ и по АПК, разделени по категории и вид съд. Всеки може да предложи акт – данните и обезличеният текст се вземат от ЕПЕП. Актът се вижда от всички след одобрение от администратор.'),
+      pending ? h('div', { class: 'banner warn mb-12' }, h('b', null, pending + (pending === 1 ? ' акт чака' : ' акта чакат') + ' одобрение. '), h('button', { class: 'btn sm', onclick: () => { st.st = 'Чака одобрение'; if (stSel) stSel.value = st.st; sync(); draw(); } }, 'Покажи')) : null,
+      h('div', { class: 'filters mb-12' }, find, ctSel, outSel, ySel, stSel),
+      h('div', { class: 'help-layout prac-layout' }, side, h('div', { class: 'stack' }, info, box)));
+    draw();
+  } catch (e) { failView(e); }
+}
+
+async function practiceEditView(no) {
+  loading();
+  try {
+    const L = await practiceMeta();
+    const cur = no ? (await api('practice.get', { no })).item : null;
+    const v = cur || { law: 'ЗДОИ', categories: [], actKind: 'Решение' };
+    const src = { epepCase: v.epepCase || '', epepAct: v.epepAct || '', fileUrl: v.fileUrl || '' };
+    const dl = h('datalist', { id: 'prac-courts' }, L.courts.map(c => h('option', { value: c })));
+    const F = (k, label, o = {}) => field(Object.assign({ k, label }, o), v[k]);
+    const catBox = h('div', { class: 'perm-list prac-catbox' });
+    const drawCats = (law, chosen) => catBox.replaceChildren(...L.categories[law].map(c => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: c, checked: chosen.includes(c) }), h('span', null, c))));
+    const form = h('form', { class: 'stack' },
+      h('section', { class: 'card stack' }, h('h2', null, '2. Съдебният акт'),
+        h('div', { class: 'form-grid' },
+          F('law', 'Закон', { type: 'select', options: L.laws, req: true }),
+          F('courtType', 'Вид съд', { type: 'select', options: [['', '— по съда —']].concat(L.courtTypes) }),
+          F('court', 'Съд', { req: true, list: 'prac-courts', max: 200 }),
+          F('instance', 'Инстанция', { type: 'select', options: [['', '—']].concat(L.instances) }),
+          F('actKind', 'Вид акт', { type: 'select', options: L.actKinds, req: true }),
+          F('actNo', '№ на акта', { max: 30 }),
+          F('actDate', 'Дата на акта', { type: 'date', req: true }),
+          F('inPower', 'В сила от', { type: 'date' }),
+          F('caseKind', 'Вид дело', { max: 120, placeholder: 'напр. Административно дело' }),
+          F('caseNo', '№ на дело', { max: 30 }),
+          F('caseYear', 'Година', { max: 4, pattern: '\\d{4}' }),
+          F('outcome', 'Резултат', { type: 'select', options: [['', '—']].concat(L.outcomes) }),
+          F('panel', 'Съдебен състав', { max: 250, full: true }),
+          F('parties', 'Страни', { type: 'textarea', rows: 2, max: 2000, full: true })),
+        h('fieldset', { class: 'perm-group' }, h('legend', null, 'Категории (поне една) *'), catBox), dl),
+      h('section', { class: 'card stack' }, h('h2', null, '3. Съдържание'),
+        h('div', { class: 'form-grid' },
+          F('title', 'Теза – кратко заглавие', { req: true, max: 250, full: true, placeholder: 'напр. Информацията за разходването на публични средства е обществена и не е търговска тайна' }),
+          F('summary', 'Резюме и основни изводи на съда', { type: 'textarea', rows: 6, max: 20000, full: true }),
+          F('articles', 'Разпоредби', { max: 250, placeholder: 'чл. 2, ал. 1 ЗДОИ; чл. 37, ал. 1, т. 2 ЗДОИ' }),
+          F('keywords', 'Ключови думи', { max: 250, placeholder: 'търговска тайна, договори, обществени поръчки' }),
+          F('dispositive', 'Диспозитив', { type: 'textarea', rows: 4, max: 8000, full: true }),
+          F('related', 'Свързани актове (предходна или следваща инстанция)', { type: 'textarea', rows: 2, max: 4000, full: true }),
+          F('sourceUrl', 'Друг източник (адрес)', { type: 'url', max: 250, full: true }),
+          F('text', 'Пълен текст на акта', { type: 'textarea', rows: 16, max: 126000, full: true, hint: 'Обезличеният текст от ЕПЕП. Ако актът е PDF, копирайте текста ръчно.' }))),
+      h('div', { class: 'actions' }, h('a', { class: 'btn', href: no ? '#/practice/' + encodeURIComponent(no) : '#/practice' }, 'Отказ'),
+        h('button', { type: 'submit', class: 'btn primary' }, L.editor ? 'Запази' : cur && cur.status === 'Одобрена' ? 'Запази' : 'Предложи за одобрение')));
+    const el = k => form.elements[k];
+    drawCats(v.law || 'ЗДОИ', v.categories || []);
+    el('law').addEventListener('change', () => drawCats(el('law').value, []));
+    el('court').addEventListener('change', () => { const t = courtTypeGuess(el('court').value); if (t) el('courtType').value = t; });
+    const set = (k, val) => { if (val !== undefined && val !== null && el(k)) el(k).value = val; };
+
+    /* 1. ЕПЕП: дело → актове → текст */
+    const mode = { link: false };
+    const eCourt = h('input', { list: 'prac-courts', placeholder: 'Съд (по желание)', 'aria-label': 'Съд', value: v.court || '' });
+    const eNo = h('input', { placeholder: '№ на дело', 'aria-label': '№ на дело', inputmode: 'numeric', value: v.caseNo || '' });
+    const eYear = h('input', { placeholder: 'Година', 'aria-label': 'Година', inputmode: 'numeric', maxlength: 4, value: v.caseYear || '' });
+    const eLink = h('input', { type: 'url', placeholder: 'https://ecase.justice.bg/Case/CaseDetail/…', 'aria-label': 'Връзка към делото в ЕПЕП', value: v.epepCase ? 'https://ecase.justice.bg/Case/CaseDetail/' + v.epepCase : '' });
+    const out = h('div', { class: 'stack' });
+    const byNo = h('div', { class: 'filters m-0' }, eCourt, eNo, eYear), byLink = h('div', { class: 'filters m-0', hidden: true }, eLink);
+    const tabs = h('div', { class: 'seg' }, [[false, 'По № и година'], [true, 'По връзка от ЕПЕП']].map(([k, label]) => h('button', { type: 'button', class: 'btn sm' + (mode.link === k ? ' primary' : ''), onclick: e => {
+      mode.link = k; byNo.hidden = k; byLink.hidden = !k; [...tabs.children].forEach(b => b.classList.toggle('primary', b === e.currentTarget));
+    } }, label)));
+    const useAct = async (c, a, btn) => {
+      btn.disabled = true; const was = btn.textContent; btn.textContent = 'Чете текста…';
+      try {
+        const x = await api('practice.act', { gid: a.gid });
+        const g = x.guess || {};
+        set('court', c.court); set('courtType', c.courtType || courtTypeGuess(c.court)); set('instance', c.instance); set('caseKind', c.kind); set('caseNo', c.no); set('caseYear', c.year);
+        set('actKind', L.actKinds.includes(a.kind) ? a.kind : 'Друг акт'); set('actNo', a.no); set('actDate', a.date); set('inPower', a.inPower);
+        set('panel', (x.judges && x.judges.length ? x.judges : a.judges).map(j => j.name + (j.role ? ' (' + j.role.toLowerCase() + ')' : '')).join(', '));
+        if (r0.sides.length) set('parties', r0.sides.map(s => s.name + (s.role ? ' – ' + s.role.toLowerCase() : '')).join('\n'));
+        if (x.text) set('text', x.text);
+        if (g.dispositive && !el('dispositive').value) set('dispositive', g.dispositive);
+        if (g.outcome && !el('outcome').value) set('outcome', g.outcome);
+        if (g.articles && g.articles.length && !el('articles').value) set('articles', g.articles.join('; '));
+        if (g.law && g.law !== el('law').value && !catBox.querySelector('input:checked')) { set('law', g.law); drawCats(g.law, []); }
+        src.epepCase = c.gid; src.epepAct = a.gid; src.fileUrl = x.file ? x.file.url : '';
+        out.replaceChildren(h('div', { class: 'banner ok' }, h('b', null, 'Попълнено от ЕПЕП: '), practiceCite({ actKind: a.kind, actNo: a.no, actDate: a.date, caseKind: c.kind, caseNo: c.no, caseYear: c.year, court: c.court }),
+          x.text ? ' · текст ' + x.text.length.toLocaleString('bg-BG') + ' знака' : '', '. Проверете данните, изберете категориите и напишете тезата и резюмето.'),
+          x.textError ? h('div', { class: 'banner warn' }, x.textError, x.file ? [' ', h('a', { href: x.file.url, target: '_blank', rel: 'noopener' }, 'Отвори файла ↗')] : null) : null);
+        el('title').focus();
+      } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = was; }
+    };
+    let r0 = { sides: [] };
+    const showCase = res => {
+      r0 = res;
+      const c = res.case;
+      out.replaceChildren(h('div', { class: 'prac-case' },
+        h('div', null, h('b', null, c.kind + ' № ' + c.no + '/' + c.year), ' · ', c.court, ' ', h('a', { href: c.url, target: '_blank', rel: 'noopener', class: 'small' }, 'ЕПЕП ↗')),
+        h('div', { class: 'small muted' }, [c.instituted ? 'образувано ' + fmtDate(c.instituted) : '', c.reporter ? 'докладчик ' + c.reporter : '', c.panel || ''].filter(Boolean).join(' · ')),
+        res.sides.length ? h('div', { class: 'small muted' }, res.sides.map(s => s.name + ' (' + s.role + ')').join('; ')) : null),
+      table(['Акт', 'Дата', 'В сила от', 'Състав', ''], res.acts.map(a => h('tr', null,
+        h('td', null, h('b', null, a.kind + (a.no ? ' № ' + a.no : ''))), h('td', null, fmtDate(a.date)), h('td', null, a.inPower ? fmtDate(a.inPower) : '—'),
+        h('td', { class: 'small' }, a.judges.map(j => j.name).join(', ')),
+        h('td', null, a.existing ? h('a', { class: 'pill ' + (PRACTICE_PILL[a.existing.status] || ''), href: '#/practice/' + encodeURIComponent(a.existing.no) }, 'вече е: ' + a.existing.no)
+          : h('button', { type: 'button', class: 'btn sm' + (/решение/i.test(a.kind) ? ' primary' : ''), onclick: e => useAct(c, a, e.currentTarget) }, 'Избери')))), 'По делото няма публикувани актове.'));
+    };
+    const search = async () => {
+      const d = mode.link ? { link: eLink.value.trim() } : { court: eCourt.value.trim(), caseNo: eNo.value.trim(), year: eYear.value.trim() };
+      out.replaceChildren(h('p', { class: 'loading' }, 'Търсене в ЕПЕП…'));
+      try {
+        const res = await api('practice.epep', d);
+        if (!res.found) return out.replaceChildren(h('p', { class: 'empty' }, 'Няма такова дело в ЕПЕП. Проверете съда, номера и годината или въведете данните ръчно.'));
+        if (!res.case) return out.replaceChildren(h('p', { class: 'small' }, 'Дело ' + d.caseNo + '/' + d.year + ' има в ' + res.found + ' съдилища – изберете:'),
+          h('div', { class: 'chips' }, res.candidates.map(c => h('button', { type: 'button', class: 'chip', onclick: () => { eCourt.value = c.court; search(); } }, c.court + ' · ' + c.kind))));
+        showCase(res);
+      } catch (e) { out.replaceChildren(h('p', { class: 'err' }, e.message)); }
+    };
+    [eNo, eYear, eLink, eCourt].forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }));
+    const epep = h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, '1. Данни от ЕПЕП'), tabs),
+      h('p', { class: 'small muted' }, 'Системата взема от Единния портал за електронно правосъдие данните за делото и акта и обезличения текст на акта. Без ЕПЕП – попълнете полетата по-долу ръчно.'),
+      byNo, byLink, h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn primary', onclick: search }, 'Търси в ЕПЕП')), out);
+
+    onSubmit(form, async val => {
+      const cats = [...catBox.querySelectorAll('input:checked')].map(i => i.value);
+      const res = await api('practice.save', Object.assign(val, src, { categories: cats, no: no || '' }));
+      practiceLists = null; countsAt = 0;
+      toast(res.status === 'Чака одобрение' ? 'Предложено за одобрение. Администраторите са уведомени.' : 'Запазено.');
+      location.hash = '#/practice/' + encodeURIComponent(res.no);
+    });
+    setView(head(cur ? 'Промяна: ' + cur.no : 'Предложи съдебен акт', h('a', { class: 'btn', href: '#/practice' }, 'Съдебна практика')),
+      cur && cur.status === 'Отхвърлена' && cur.reviewNote ? h('div', { class: 'banner warn mb-12' }, h('b', null, 'Не е одобрен: '), cur.reviewNote, ' – след поправката се подава отново.') : null,
+      h('div', { class: 'stack' }, epep, form));
+  } catch (e) { failView(e); }
+}
+
+async function practicePage(no, query) {
+  loading();
+  try {
+    const needle = new URLSearchParams(query || '').get('q') || '';
+    const r = await api('practice.get', { no });
+    const x = r.item;
+    const canEdit = r.editor || (r.mine && x.status !== 'Одобрена');
+    const cite = practiceCite(x);
+    const copy = async (t, what) => { try { await navigator.clipboard.writeText(t); toast(what + ' е копиран.'); } catch (_) { toast('Копирането не е разрешено.'); } };
+    let review = null;
+    if (r.editor && x.status !== 'Одобрена') {
+      const note = h('textarea', { rows: 3, maxlength: 2000, 'aria-label': 'Бележка към подателя', placeholder: 'Бележка към подателя (задължителна при отказ)' });
+      const act = async decision => { try { await api('practice.review', { no: x.no, decision, note: note.value }); practiceLists = null; countsAt = 0; toast(decision === 'Одобрена' ? 'Одобрено – вижда се от всички.' : 'Отказано – подателят е уведомен.'); practicePage(no, query); } catch (e) { toast(e.message); } };
+      review = h('section', { class: 'card stack prac-review' }, h('h2', null, 'Одобрение'),
+        h('p', { class: 'small muted' }, 'Предложено от ' + userName(x.by) + ' на ' + fmtTime(x.at) + '. Проверете данните, категориите и текста.'), note,
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: () => act('Одобрена') }, 'Одобри'), x.status !== 'Отхвърлена' ? h('button', { class: 'btn', onclick: () => act('Отхвърлена') }, 'Откажи') : null));
+    }
+    const textFind = h('input', { type: 'search', placeholder: 'Търсене в текста', 'aria-label': 'Търсене в текста', value: needle });
+    const textBox = h('div', { class: 'pre prac-text' });
+    const drawText = () => {
+      textBox.replaceChildren(...[].concat(marked(x.text, textFind.value.trim())));
+      const m = textBox.querySelector('mark'); if (m && textFind.value.trim()) m.scrollIntoView({ block: 'center' });
+    };
+    textFind.addEventListener('input', drawText);
+    setView(head(x.title, h('a', { class: 'btn', href: '#/practice' }, 'Съдебна практика'), h('button', { class: 'btn', onclick: () => copy(cite, 'Цитатът') }, 'Копирай цитат'),
+      canEdit ? h('a', { class: 'btn', href: '#/practice/' + encodeURIComponent(x.no) + '/edit' }, 'Промени') : null,
+      canEdit || (r.mine && x.status !== 'Одобрена') ? h('button', { class: 'btn', onclick: async () => {
+        if (!confirm('Да се изтрие ли ' + x.no + ' от съдебната практика?')) return;
+        try { await api('practice.delete', { no: x.no }); practiceLists = null; toast('Изтрито.'); location.hash = '#/practice'; } catch (e) { toast(e.message); }
+      } }, 'Изтрий') : null),
+      x.status === 'Чака одобрение' && !r.editor ? h('div', { class: 'banner warn mb-12' }, 'Чака одобрение от администратор – дотогава се вижда само от вас.') : null,
+      x.status === 'Отхвърлена' ? h('div', { class: 'banner bad mb-12' }, h('b', null, 'Не е одобрен'), x.reviewNote ? ': ' + x.reviewNote : '', r.mine ? ' – поправете („Промени“) и ще се подаде отново.' : '') : null,
+      h('p', { class: 'prac-cite' }, cite),
+      h('div', { class: 'grid2 ticket-grid' },
+        h('div', { class: 'stack' },
+          review,
+          x.summary ? h('section', { class: 'card stack' }, h('h2', null, 'Резюме'), h('div', { class: 'pre' }, x.summary)) : null,
+          x.dispositive ? h('section', { class: 'card stack' }, h('h2', null, 'Диспозитив'), h('div', { class: 'pre' }, x.dispositive)) : null,
+          h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Текст на акта'), x.text ? h('button', { class: 'btn sm', onclick: () => copy(x.text, 'Текстът') }, 'Копирай текста') : null),
+            x.text ? [textFind, textBox] : h('p', { class: 'empty' }, 'Текстът не е въведен.', x.fileUrl ? [' ', h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът в ЕПЕП ↗')] : null))),
+        h('div', { class: 'stack' },
+          h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Данни'), h('span', { class: 'pill ' + (PRACTICE_PILL[x.status] || '') }, x.status)),
+            kv([['№', x.no], ['Закон', x.law], ['Категории', h('div', { class: 'chips' }, x.categories.map(c => h('a', { class: 'chip', href: '#/practice?law=' + encodeURIComponent(x.law) + '&cat=' + encodeURIComponent(c) }, c)))],
+              ['Вид съд', x.courtType], ['Съд', x.court], ['Инстанция', x.instance], ['Акт', (x.actKind || '') + (x.actNo ? ' № ' + x.actNo : '')], ['Дата', fmtDate(x.actDate)], ['В сила от', x.inPower ? fmtDate(x.inPower) : ''],
+              ['Дело', x.caseNo ? (x.caseKind || 'Дело') + ' № ' + x.caseNo + (x.caseYear ? '/' + x.caseYear : '') : ''], ['Съдебен състав', x.panel], ['Страни', x.parties ? h('div', { class: 'pre small' }, x.parties) : ''],
+              ['Резултат', x.outcome ? h('span', { class: 'pill ' + (OUTCOME_PILL[x.outcome] || '') }, x.outcome) : ''], ['Разпоредби', x.articles], ['Ключови думи', x.keywords],
+              x.related ? ['Свързани актове', h('div', { class: 'pre small' }, x.related)] : null,
+              ['Източник', h('div', { class: 'stack-sm' }, x.epepCase ? h('a', { href: 'https://ecase.justice.bg/Case/CaseDetail/' + x.epepCase, target: '_blank', rel: 'noopener' }, 'Делото в ЕПЕП ↗') : null,
+                x.fileUrl ? h('a', { href: x.fileUrl, target: '_blank', rel: 'noopener' }, 'Файлът на акта ↗') : null, x.sourceUrl ? h('a', { href: x.sourceUrl, target: '_blank', rel: 'noopener' }, 'Друг източник ↗') : null)],
+              ['Предложил', userName(x.by) + ' · ' + fmtTime(x.at)], x.reviewedBy ? [x.status === 'Отхвърлена' ? 'Отказал' : 'Одобрил', userName(x.reviewedBy) + ' · ' + fmtTime(x.reviewedAt)] : null])))));
+    if (x.text) drawText();
+  } catch (e) { failView(e); }
+}
 
 /* ---------- проверка на подписите в получените документи (eIDAS, ЗЕДЕУУ) ---------- */
 
@@ -3806,6 +4086,7 @@ async function route() {
     case 'verify': return verifyView(query);
     case 'help': return helpView(query);
     case 'tickets': return ticketsView(query);
+    case 'practice': return !parts[1] ? practiceView(query) : parts[1] === 'new' ? practiceEditView('') : parts[2] === 'edit' ? practiceEditView(parts[1]) : practicePage(parts[1], query);
     case 'ticket': return ticketPage(parts[1]);
     case 'requests': return requestsView(query);
     case 'request': return parts[1] === 'new' ? requestEditView(null) : parts[2] === 'edit' ? requestEditView(parts[1]) : requestView(parts[1]);

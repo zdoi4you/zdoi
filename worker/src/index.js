@@ -25,6 +25,7 @@ import * as courts from './courts.js';
 import * as registry from './registry.js';
 import * as verify from './verify.js';
 import * as help from './help.js';
+import * as practice from './practice.js';
 import { ROLE_SUPER, isAdminRole } from './config.js';
 import { SCHEMA_VER } from './schema.js';
 
@@ -79,6 +80,14 @@ export const ACTIONS = {
   'help.save': { auth: 'admin', perm: 'help', fn: help.helpSave },
   'help.delete': { auth: 'admin', perm: 'help', fn: help.helpDelete },
   'help.import': { auth: 'admin', perm: 'help', big: true, fn: help.helpImport },
+  'practice.list': { auth: 'user', fn: practice.practiceList },
+  'practice.get': { auth: 'user', fn: practice.practiceGet },
+  'practice.count': { auth: 'user', fn: practice.practiceCount },
+  'practice.epep': { auth: 'user', fn: practice.practiceEpep },
+  'practice.act': { auth: 'user', fn: practice.practiceAct },
+  'practice.save': { auth: 'user', big: true, fn: practice.practiceSave },
+  'practice.review': { auth: 'admin', perm: 'practice', fn: practice.practiceReview },
+  'practice.delete': { auth: 'user', fn: practice.practiceDelete },
   'guard.report': { auth: 'user', fn: help.guardReport },
   'ticket.list': { auth: 'user', fn: help.ticketList },
   'ticket.count': { auth: 'user', fn: help.ticketCount },
