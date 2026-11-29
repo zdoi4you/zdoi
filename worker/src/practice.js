@@ -334,7 +334,7 @@ function fieldsOf(d) {
     law, categories: [...new Set(cats)].join('; '), court,
     courtType: d.courtType ? oneOf(d.courtType, COURT_TYPES, 'Вид съд') : courtTypeOf(court),
     instance: d.instance ? oneOf(d.instance, COURT_INSTANCE, 'Инстанция') : '',
-    actKind: oneOf(d.actKind || 'Решение', PRACTICE_ACT_KINDS, 'Вид акт'), actNo: line(d.actNo, 30), actDate: isoDate(d.actDate, 'Дата на акта'), inPower: isoDate(d.inPower, 'В сила от'),
+    actKind: oneOf(d.actKind || 'Решение', PRACTICE_ACT_KINDS, 'Вид акт'), actNo: line(d.actNo, 30), actDate: isoDate(d.actDate, 'Дата на акта', 1950), inPower: isoDate(d.inPower, 'В сила от', 1950),
     caseKind: line(d.caseKind, 250), caseNo: line(d.caseNo, 30), caseYear: line(d.caseYear, 4),
     panel: line(d.panel, 250), parties: str(d.parties, 2000),
     title: line(d.title, 250), summary: str(d.summary, 20000), dispositive: str(d.dispositive, 8000),

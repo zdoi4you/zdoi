@@ -169,6 +169,9 @@ test('съдебна практика: от ЕПЕП, предложение, о
   const tr = await admin.call('practice.save', { law: 'Тълкувателни и КС', categories: ['Тълкувателно решение на ВАС', 'Значение за ЗДОИ', 'Значение за АПК'], court: 'Върховен административен съд',
     actKind: 'Тълкувателно решение', actNo: '2', actDate: '2016-06-02', caseKind: 'Тълкувателно дело', caseNo: '2', caseYear: '2016', outcome: 'Дава задължително тълкуване', title: 'Съдебната практика по ЗДОИ' });
   assert.equal(tr.ok, true, JSON.stringify(tr));
+  // стари актове (КС от 1996 г.)
+  const ks = await admin.call('practice.save', { law: 'Тълкувателни и КС', categories: ['Решение на Конституционния съд', 'Значение за ЗДОИ'], court: 'Конституционен съд на Република България', actKind: 'Решение', actNo: '7', actDate: '1996-06-04', caseKind: 'Конституционно дело', caseNo: '1', caseYear: '1996', title: 'Право на информация (чл. 41 от Конституцията)' });
+  assert.equal(ks.ok, true, JSON.stringify(ks));
   assert.equal((await admin.call('practice.save', { law: 'Тълкувателни и КС', categories: ['Мълчалив отказ'], court: 'ВАС', actDate: '2016-06-02', title: 'x' })).ok, false);
   assert.equal(guessFromText('Р Е Ш Е Н И Е № 3 КОНСТИТУЦИОННИЯТ СЪД в състав…').law, 'Тълкувателни и КС');
   // ръчен текст (без ЕПЕП или PDF) се пази – в две колони

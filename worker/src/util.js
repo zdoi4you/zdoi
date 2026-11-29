@@ -37,14 +37,15 @@ export const line = (v, max) => str(v, max).replace(/\s*[\r\n]+\s*/g, ' ');
 export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 200;
 export const yes = v => v === true || v === 'Да';
 
-export function isoDate(v, label) {
+/* minYear: по подразбиране 2000 (заявления, срокове); съдебната практика приема и по-стари актове */
+export function isoDate(v, label, minYear = 2000) {
   const t = str(v, 10);
   if (!t) return '';
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
   const bad = () => fail('date', 'Невалидна дата' + (label ? ' „' + label + '“' : '') + ': ' + t);
   if (!m) bad();
   const d = new Date(Date.UTC(+m[1], m[2] - 1, +m[3]));
-  if (d.getUTCMonth() !== m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < 2000 || +m[1] > 2100) bad();
+  if (d.getUTCMonth() !== m[2] - 1 || d.getUTCDate() !== +m[3] || +m[1] < minYear || +m[1] > 2100) bad();
   return t;
 }
 
