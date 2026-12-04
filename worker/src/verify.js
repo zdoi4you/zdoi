@@ -9,6 +9,7 @@
 
 import { fail, str, stamp, fetchRetry } from './util.js';
 import { audit } from './core.js';
+import { procForEik, procForEiks } from './procure.js';
 
 const UA = 'ADM-ZDOI4You/1.0 (+https://adm.zdoi.eu)';
 const CR = 'https://portal.registryagency.bg';
@@ -361,10 +362,12 @@ export async function verifyPerson(d, ctx, app) {
       try { people.push({ name: t(s.name), orgs: await participation(app, s.ident, s.name, true, history) }); } catch (e) { people.push({ name: t(s.name), error: e.message }); }
     }
   }
+  // спечелените обществени поръчки на организациите, в които участва
+  const procurement = ctx.perms.procView ? await procForEiks(app, people.flatMap(p => (p.orgs || []).map(o => o.uic))) : null;
   if (bulstat && bulstat.found) bulstat.link = ''; // справката по ЕГН не се отваря с връзка (би показала ЕГН в адреса)
   await audit(app, ctx.username, 'Проверка на участие на физическо лице', '', (name || '—') + (birth ? ' · роден(а) ' + birth.slice(0, 4) : '') + (egn ? ' · ЕГН ' + egn.slice(0, 2) + '********' : ''));
   return {
-    birthGiven: !!birth, bulstatPeople: bsPeople,
+    birthGiven: !!birth, bulstatPeople: bsPeople, procurement,
     at: stamp(), name, egnGiven: !!egn, history, total: Array.isArray(subjects) ? subjects.length : 0, shown: people.length,
     people, crError: subjects && subjects.error ? subjects.error : '', bulstat: bulstat ? (bulstat.found ? bulstat : { found: false, error: bulstat.error }) : null
   };
@@ -432,7 +435,9 @@ export async function verifyEik(d, ctx, app) {
   const eik = str(d.eik, 20).replace(/\D/g, '');
   if (!/^(\d{9}|\d{13})$/.test(eik)) fail('value', 'Въведете ЕИК/БУЛСТАТ от 9 или 13 цифри.');
   const key = 'chk2:' + eik; // chk2: с хората, адреса на части и наименованието по правилата на системата
-  if (!d.fresh) { const hit = await app.kv.get(key); if (hit) return Object.assign(JSON.parse(hit), { cached: true }); }
+  // обществените поръчки – винаги от базата (не се кешират с регистрите)
+  const proc = ctx.perms.procView ? procForEik(app, eik) : Promise.resolve(null);
+  if (!d.fresh) { const hit = await app.kv.get(key); if (hit) return Object.assign(JSON.parse(hit), { cached: true, procurement: await proc }); }
   const [cr, bulstat, part] = await Promise.all([safe(checkCR(app, eik)), safe(checkBulstat(app, eik)), safe(orgParticipation(app, eik, false))]);
   const warnings = [];
   if (cr.found && cr.closed) warnings.push('Партидата в Търговския регистър е заличена.');
@@ -441,5 +446,5 @@ export async function verifyEik(d, ctx, app) {
   if (!cr.found && !bulstat.found && !cr.error && !bulstat.error) warnings.push('Няма субект с този код нито в Търговския регистър, нито в регистър БУЛСТАТ.');
   const res = { eik, at: stamp(), cr, bulstat, warnings, participation: Array.isArray(part) ? part : [], participationError: part && part.error ? part.error : '' };
   if (!cr.error && !bulstat.error) await app.kv.put(key, JSON.stringify(res), { expirationTtl: 12 * 3600 });
-  return res;
+  return Object.assign(res, { procurement: await proc });
 }

@@ -6,7 +6,7 @@
  * проверяват офлайн без ключа. Сесията е в бисквитка HttpOnly; в KV се пази само хешът на ключа ѝ.
  */
 
-import { CFG, ROLE_SUPER, ROLE_VIEW, ROLE_PERMS, PERMS, ADMIN_PERMS, VIEW_PERMS, LEGACY_PERMS, SESSION_CHOICES, isAdminRole, sessionMinOf } from './config.js';
+import { CFG, ROLE_SUPER, ROLE_VIEW, ROLE_PERMS, PERMS, ADMIN_PERMS, VIEW_PERMS, LEGACY_PERMS, NEW_DEFAULT_PERMS, SESSION_CHOICES, isAdminRole, sessionMinOf } from './config.js';
 import { fail, str, stamp } from './util.js';
 import { sha256, randomToken, randomCode, hmac, sameText } from './crypto.js';
 import { audit, mail, throttle, cached, dropCache } from './core.js';
@@ -50,11 +50,16 @@ export function storedPerms(u) {
   if (!u.perms) return null;
   let raw;
   try { raw = JSON.parse(u.perms); } catch (_) { return null; }
-  if (raw && raw.v === 2 && Array.isArray(raw.p)) return raw.p.filter(k => PERMS.includes(k));
+  if (raw && raw.v === 2 && Array.isArray(raw.p)) {
+    // правата, които още не са съществували при записа (k – известните тогава), се включват по подразбиране
+    const known = Array.isArray(raw.k) ? raw.k : [];
+    return raw.p.concat(NEW_DEFAULT_PERMS.filter(k => !known.includes(k) && !raw.p.includes(k))).filter(k => PERMS.includes(k));
+  }
   if (!Array.isArray(raw)) return null;
   // стар списък: „casesEdit“ се разгръща, регистрите се виждаха от всички, а администраторите имаха всичко
   const list = new Set(['inReg', 'outReg']);
   raw.forEach(k => (LEGACY_PERMS[k] || [k]).forEach(x => list.add(x)));
+  NEW_DEFAULT_PERMS.forEach(k => list.add(k));
   if (isAdminRole(u.role)) ADMIN_PERMS.forEach(k => list.add(k));
   return [...list].filter(k => PERMS.includes(k));
 }

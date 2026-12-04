@@ -317,6 +317,7 @@ const ICON = {
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>',
   fold: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m15 10-2 2 2 2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/><path d="M12 17h.01"/>',
+  coins: '<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>',
   gavel: '<path d="m14 13-8.5 8.5a2.1 2.1 0 0 1-3-3L11 10"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
   ticket: '<path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M14 6v2M14 11v2M14 16v2"/>'
 };
@@ -342,6 +343,7 @@ const NAV = () => [
     ['#/addressees', 'Адресати', 'contacts', true],
     ['#/practice', 'Съдебна практика', 'gavel', true, 'practice'],
     ['#/verify', 'Проверки в регистрите', 'search', true],
+    ['#/procurement', 'Обществени поръчки', 'coins', can('procView')],
     ['#/calc', 'Калкулатор на срокове', 'calc', true],
     ['#/kep', 'Проверка на КЕП', 'key', true],
     ['#/departments', 'Отдели', 'org', true]
@@ -1967,9 +1969,9 @@ const capital = t => t.charAt(0).toUpperCase() + t.slice(1);
 
 /* полетата на страна (адресат, заявител, субект) с представка: етикетът на ЕИК/БУЛСТАТ следва регистрацията, а адресът има избор от списък */
 /* организации с ролите на лицето в тях (Търговски регистър и регистър на ЮЛНЦ) */
-function orgList(orgs) {
+function orgList(orgs, proc) {
   return orgs.length ? h('ul', { class: 'list-plain' }, orgs.map(o => h('li', null,
-    h('span', null, h('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer' }, o.name), o.flag ? h('span', { class: 'pill bad ml-4' }, o.flag) : null, h('br'),
+    h('span', null, h('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer' }, o.name), o.flag ? h('span', { class: 'pill bad ml-4' }, o.flag) : null, procBadge(proc, o.uic), h('br'),
       h('span', { class: 'small muted' }, o.roles.join(' · '))),
     h('a', { class: 'btn sm', href: '#/verify?eik=' + o.uic, title: 'Проверка на организацията' }, o.uic)))) : h('p', { class: 'empty' }, 'Няма участия.');
 }
@@ -2045,6 +2047,7 @@ function verifyResult(r, opts = {}) {
     r.participation ? h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Участие в други организации (' + r.participation.length + ')'),
       h('p', { class: 'small muted m-0' }, 'Дружества и сдружения, в които организацията е собственик, съдружник, член на органите на управление или контрол.'),
       r.participationError ? h('p', { class: 'warn-text small' }, r.participationError) : orgList(r.participation)) : null,
+    procCard(r.procurement, r.eik),
     (c.fields || []).length ? h('details', { class: 'card' }, h('summary', null, 'Всички вписани обстоятелства (' + c.fields.length + ')'),
       table(['Обстоятелство', 'Стойност', 'Вписано'], c.fields.map(f => h('tr', null, h('td', { class: 'small' }, f.label), h('td', { class: 'small pre' }, f.value), h('td', { class: 'small nowrap' }, fmtDate(f.since)))))) : null,
     h('p', { class: 'small muted' }, 'Проверено ' + fmtTime(r.at) + (r.cached ? ' (от последните 12 часа)' : '') + '. Източници: Агенция по вписванията (Търговски регистър и регистър на ЮЛНЦ) и регистър БУЛСТАТ.'));
@@ -2136,7 +2139,7 @@ function verifyView(query) {
           r.crError ? h('p', { class: 'warnbox' }, r.crError) : null,
           h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Търговски регистър и регистър на ЮЛНЦ'), h('span', { class: 'pill' }, r.total + ' съвпадения')),
             r.total > r.shown ? h('p', { class: 'small muted' }, 'Показани са първите ' + r.shown + ' – уточнете името или въведете ЕГН.') : null,
-            r.people.length ? r.people.map(x => h('div', { class: 'stack person-hit' }, h('b', null, x.name), x.error ? h('p', { class: 'warn-text small' }, x.error) : orgList(x.orgs)))
+            r.people.length ? r.people.map(x => h('div', { class: 'stack person-hit' }, h('b', null, x.name), x.error ? h('p', { class: 'warn-text small' }, x.error) : orgList(x.orgs, r.procurement)))
               : h('p', { class: 'empty' }, 'Няма вписано лице с тези данни.')),
           bsCard,
           b ? h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h2', null, 'Регистър БУЛСТАТ – самостоятелно вписване (по ЕГН)'), h('span', { class: 'pill ' + (b.found ? 'ok' : '') }, b.found ? (b.state || 'вписано') : 'няма запис')),
@@ -2359,6 +2362,9 @@ async function requestEditView(regNo) {
   } catch (e) { return failView(e); }
   const v = r ? Object.assign({ mode: r.mode, kind: r.kind, title: r.title, motives: r.motives, noPublish: r.noPublish, person: r.person }, prefixed(r.applicant, 'a_'), prefixed(r.entity, 'e_'))
     : { mode: 'Сдружението', kind: boot.lists.reqKinds[0], e_regBasis: boot.lists.regBasis[2], person: curCode || (personsAll().find(p => p.active) || {}).code };
+  // от „Обществени поръчки“: възложителят и точките са попълнени
+  const draft = !r && reqDraft; reqDraft = null;
+  if (draft) Object.assign(v, prefixed(Object.assign({ regBasis: boot.lists.regBasis[2] }, draft.entity), 'e_'), { title: draft.title || '' });
   // лицето определя бланката, номерацията и пощенската кутия, затова се избира само при създаване
   const usable = personsAll().filter(p => p.active || p.code === v.person);
   // лицето е избраното при отваряне (смяна – от горната лента)
@@ -2374,7 +2380,7 @@ async function requestEditView(regNo) {
     ['name', 'regBasis', 'eik', 'address', 'oblast', 'email', 'phone'].forEach(k => { const el = form.elements['e_' + k]; if (el) { el.value = a[k] || ''; el.dispatchEvent(new Event('change')); } });
     form.elements.e_id.value = fromRegistry ? '' : a._id;
   });
-  const points = pointsEditor(r ? r.points : [], 'Искана информация (по точки)');
+  const points = pointsEditor(r ? r.points : draft ? draft.points : [], 'Искана информация (по точки)');
   const accessBox = h('div', { class: 'field full' }, h('span', null, 'Форма на достъп (чл. 26, ал. 1 ЗДОИ)'),
     boot.lists.accessForms.map((a, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'acc_' + i, checked: r ? r.access.includes(a) : i === 3 }), h('span', null, a))));
   form = h('form', null,
@@ -4103,6 +4109,360 @@ async function autoSigCheck(mails, reload) {
   if (done && reload) reload();
 }
 
+/* ---------- обществени поръчки (отворените данни на ЦАИС ЕОП) ---------- */
+
+const EUR = n => (n === null || n === undefined || n === '' ? '—' : Number(n).toLocaleString('bg-BG', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €');
+const EURM = n => { n = Number(n) || 0; const f = (v, u) => v.toLocaleString('bg-BG', { maximumFractionDigits: 2 }) + u; return n >= 1e9 ? f(n / 1e9, ' млрд. €') : n >= 1e6 ? f(n / 1e6, ' млн. €') : EUR(n); };
+const isDirectProc = p => /без предварително обявление|^Пряко|без публикуване/i.test(p || '');
+const CPV_DIV = [['03', 'Селскостопански, рибни и горски продукти'], ['09', 'Горива, нефтопродукти, електроенергия'], ['14', 'Минни продукти и метали'], ['15', 'Храни и напитки'], ['16', 'Селскостопанска техника'],
+  ['18', 'Облекло и обувки'], ['19', 'Кожа, текстил, пластмаси, каучук'], ['22', 'Печатни материали'], ['24', 'Химически продукти'], ['30', 'Офис и компютърна техника'], ['31', 'Електрически машини и апарати'],
+  ['32', 'Радио, телевизия, комуникации'], ['33', 'Медицинско оборудване и лекарства'], ['34', 'Транспортно оборудване'], ['35', 'Охранително и отбранително оборудване'], ['37', 'Спортни стоки, игри, инструменти'],
+  ['38', 'Лабораторно и оптично оборудване'], ['39', 'Обзавеждане и битови уреди'], ['41', 'Вода'], ['42', 'Промишлени машини'], ['43', 'Машини за строителство и минна промишленост'], ['44', 'Строителни материали и конструкции'],
+  ['45', 'Строителство'], ['48', 'Софтуер и информационни системи'], ['50', 'Ремонт и поддръжка'], ['51', 'Инсталационни услуги'], ['55', 'Хотели и ресторанти'], ['60', 'Транспортни услуги'],
+  ['63', 'Спомагателни транспортни услуги'], ['64', 'Пощи и далекосъобщения'], ['65', 'Комунални услуги'], ['66', 'Финансови и застрахователни услуги'], ['70', 'Недвижими имоти'], ['71', 'Архитектурни и инженерни услуги'],
+  ['72', 'ИТ услуги'], ['73', 'Научни изследвания'], ['75', 'Административни услуги'], ['76', 'Услуги за нефт и газ'], ['77', 'Земеделски, горски, градинарски услуги'], ['79', 'Бизнес услуги (право, консултации, охрана)'],
+  ['80', 'Образование и обучение'], ['85', 'Здравеопазване и социални услуги'], ['90', 'Отпадъци, почистване, околна среда'], ['92', 'Култура, спорт, развлечения'], ['98', 'Други услуги']];
+const PROC_KINDS = [['', 'Всички процедури'], ['open', 'Открита / публично състезание'], ['collect', 'Събиране на оферти / покана'], ['direct', 'Без предварително обявление / пряко'], ['other', 'Други процедури']];
+const procLink = {
+  contract: id => '#/procurement/contract/' + encodeURIComponent(id),
+  buyer: eik => '#/procurement/buyer/' + encodeURIComponent(eik),
+  supplier: (eik, key) => (eik ? '#/procurement/supplier/' + encodeURIComponent(eik) : '#/procurement/supplier/k/' + encodeURIComponent(key))
+};
+const eopUrl = tenderId => 'https://app.eop.bg/today/' + encodeURIComponent(tenderId);
+
+/* сигналите за преглед – структурни, не оценка за нарушение */
+const procSignals = c => [
+  c.offers === 1 ? h('span', { class: 'pill warn', title: 'Подадена е само една оферта' }, 'една оферта') : null,
+  isDirectProc(c.proc) ? h('span', { class: 'pill warn', title: c.proc }, 'без обявление') : null,
+  c.ann_pct > 50 ? h('span', { class: 'pill bad', title: 'Анексите са увеличили стойността с ' + c.ann_pct + '% (чл. 116 ЗОП позволява до 50%)' }, 'анекс +' + Math.round(c.ann_pct) + '%') : null,
+  c.eu ? h('span', { class: 'pill info', title: 'Финансиране от ЕС' }, 'ЕС') : null
+].filter(Boolean);
+
+const barRows = (rows, href, label = r => r.name) => {
+  const max = Math.max(...rows.map(r => Number(r.eur) || 0), 1);
+  return rows.length ? h('div', { class: 'pbars' }, rows.map(r => h('a', { class: 'pbar', href: href(r), title: label(r) + ' – ' + r.n + ' дог.' },
+    h('span', { class: 'pbar-l' }, label(r)), h('span', { class: 'pbar-t' }, h('i', { style: 'width:' + Math.max(1.5, (Number(r.eur) || 0) / max * 100) + '%' })), h('span', { class: 'pbar-v' }, EURM(r.eur))))) : h('p', { class: 'empty' }, 'Няма данни.');
+};
+const yearCols = rows => {
+  const max = Math.max(...rows.map(r => Number(r.eur) || 0), 1);
+  return rows.length ? h('div', { class: 'pyears' }, rows.map(r => h('div', { title: r.y + ': ' + r.n + ' договора, ' + EUR(r.eur) },
+    h('span', { class: 'small' }, EURM(r.eur).replace(' €', '')), h('i', { style: 'height:' + Math.max(2, (Number(r.eur) || 0) / max * 110) + 'px' }), h('b', null, r.y)))) : h('p', { class: 'empty' }, 'Няма данни.');
+};
+
+/* таблица с договори; who – кои колони за страните */
+function contractRows(rows, who = 'both') {
+  return table(['Дата', 'Предмет', who !== 'supplier' ? 'Възложител' : null, who !== 'buyer' ? 'Изпълнител' : null, 'Стойност', 'Оферти', 'Сигнали'].filter(Boolean), rows.map(c => h('tr', { class: 'link', onclick: e => { if (!e.target.closest('a')) location.hash = procLink.contract(c.id); } },
+    h('td', { class: 'nowrap' }, fmtDate(c.cdate)),
+    h('td', null, h('a', { href: procLink.contract(c.id) }, String(c.subject || '').slice(0, 160)), h('div', { class: 'small muted' }, [c.unp, c.cpv, c.proc].filter(Boolean).join(' · '))),
+    who !== 'supplier' ? h('td', null, c.buyer_eik ? h('a', { href: procLink.buyer(c.buyer_eik) }, c.buyer) : c.buyer) : null,
+    who !== 'buyer' ? h('td', null, h('a', { href: procLink.supplier(c.sup_eik, c.sup_key) }, c.sup), c.grp ? h('div', { class: 'small muted' }, 'обединение') : null) : null,
+    h('td', { class: 'num nowrap' }, c.eur !== null ? EUR(c.eur) : (c.value !== null ? c.value + ' ' + (c.cur || '') : '—')),
+    h('td', { class: 'num' }, c.offers === null ? '—' : c.offers),
+    h('td', null, procSignals(c)))), 'Няма договори.');
+}
+
+function procTabs(tab) {
+  const tabs = [['overview', 'Обзор'], ['contracts', 'Договори'], ['tenders', 'Отворени поръчки'], can('procWatch') ? ['watch', 'Следени'] : null, can('procData') ? ['data', 'Данни'] : null].filter(Boolean);
+  return h('div', { class: 'seg mb-12' }, tabs.map(([k, label]) => h('a', { class: 'btn sm' + (k === tab ? ' primary' : ''), href: '#/procurement' + (k === 'overview' ? '' : '?tab=' + k) }, label)));
+}
+
+async function watchToggle(kind, key, label, btn) {
+  try { await api('proc.watch', { kind, key, label, on: true }); toast('Следите ' + label + '. Ще получавате имейл при нови записи.'); if (btn) { btn.disabled = true; btn.textContent = '★ Следите'; } } catch (e) { toast(e.message); }
+}
+const watchBtn = (kind, key, label) => (can('procWatch') && key ? h('button', { type: 'button', class: 'btn', title: 'Имейл при нов договор, анекс или обявена поръчка', onclick: e => watchToggle(kind, key, label, e.target) }, '☆ Следи') : null);
+
+/* ново заявление по ЗДОИ до възложителя: попълнени адресат и точки */
+let reqDraft = null;
+function zdoiRequest(buyer, links, points, title) {
+  const a = links && links.addressee;
+  reqDraft = { entity: a ? Object.assign({ id: a.id, name: a.name, eik: buyer.eik, email: a.email, address: a.address, regBasis: a.regBasis, oblast: a.oblast }) : { name: buyer.name, eik: buyer.eik }, points, title };
+  location.hash = '#/request/new';
+}
+const contractPoints = c => [
+  'Копие от договор № ' + (c.cno || '___') + (c.cdate ? ' от ' + fmtDate(c.cdate) + ' г.' : '') + ' с ' + c.sup + ' по обществена поръчка с УНП ' + c.unp + ', с всички приложения към него',
+  'Копия от всички анекси (допълнителни споразумения) към договора',
+  'Копие от протокола/протоколите и доклада на комисията за провеждане на процедурата',
+  'Документите за изпълнението: приемо-предавателни протоколи, констативни протоколи, отчети',
+  'Информация за извършените плащания по договора (дата, сума, основание) към датата на заявлението'
+];
+
+async function procView(query, parts) {
+  if (!can('procView')) return noAccess('procView');
+  if (parts[1] === 'contract') return procContractPage(parts[2]);
+  if (parts[1] === 'buyer') return procBuyerPage(parts[2]);
+  if (parts[1] === 'supplier') return parts[2] === 'k' ? procSupplierPage('', parts[3]) : procSupplierPage(parts[2], '');
+  const q = new URLSearchParams(query || '');
+  const tab = q.get('tab') || 'overview';
+  if (tab === 'contracts') return procContractsTab(q);
+  if (tab === 'tenders') return procTendersTab(q);
+  if (tab === 'watch' && can('procWatch')) return procWatchTab();
+  if (tab === 'data' && can('procData')) return procDataTab();
+  loading();
+  let d;
+  try { d = await api('proc.overview'); } catch (e) { return failView(e); }
+  const tot = d.years.reduce((a, y) => ({ n: a.n + y.n, eur: a.eur + y.eur, one: a.one + y.one, known: a.known + y.known, direct: a.direct + y.direct }), { n: 0, eur: 0, one: 0, known: 0, direct: 0 });
+  const tile = (n, label, href) => h(href ? 'a' : 'div', { class: 'card tile', href }, h('b', null, n), h('span', { class: 'muted' }, label));
+  const coverage = d.data && d.data.n ? 'Заредени ' + d.data.n + ' дни: от ' + fmtDate(d.data.lo) + ' до ' + fmtDate(d.data.hi) + '.' + (d.data.lo > d.start ? ' Историята назад до ' + fmtDate(d.start) + ' се зарежда постепенно.' : '') : 'Данните още се зареждат – първият ден се появява до 20 минути, историята назад – постепенно.';
+  const look = (label, n, href, cls) => h('tr', { class: 'link', onclick: () => { location.hash = href; } }, h('td', null, label), h('td', { class: 'num' }, h('span', { class: 'pill ' + cls }, n)));
+  setView(head('Обществени поръчки', h('span', { class: 'small muted' }, 'Отворени данни от ЦАИС ЕОП')), procTabs('overview'),
+    h('p', { class: 'small muted mb-12' }, coverage),
+    h('div', { class: 'tiles mb-16' },
+      tile(tot.n.toLocaleString('bg-BG'), 'сключени договора', '#/procurement?tab=contracts'), tile(EURM(tot.eur), 'обща стойност'),
+      tile(tot.known ? Math.round(tot.one / tot.known * 100) + '%' : '—', 'с една оферта (' + tot.one.toLocaleString('bg-BG') + ')', '#/procurement?tab=contracts&one=1'),
+      tile(d.openTenders, 'отворени поръчки', '#/procurement?tab=tenders')),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card stack' }, h('h2', null, 'Най-големи възложители'), barRows(d.buyers, r => procLink.buyer(r.eik))),
+      h('section', { class: 'card stack' }, h('h2', null, 'Най-големи изпълнители'), barRows(d.suppliers, r => procLink.supplier(r.eik, r.key)))),
+    h('div', { class: 'grid2 mt-16' },
+      h('section', { class: 'card stack' }, h('h2', null, 'Стойност по години (по дата на договора)'), yearCols(d.years)),
+      h('section', { class: 'card stack' }, h('h2', null, 'За преглед'),
+        h('div', { class: 'table-wrap' }, h('table', null, h('tbody', null,
+          look('Договори с една оферта', tot.one.toLocaleString('bg-BG'), '#/procurement?tab=contracts&one=1', 'warn'),
+          look('Без предварително обявление / пряко договаряне', tot.direct.toLocaleString('bg-BG'), '#/procurement?tab=contracts&proc=direct', 'warn'),
+          look('Анекси с ръст над 50% (чл. 116 ЗОП)', d.annexBig, '#/procurement?tab=contracts&annex=1', 'bad'),
+          can('procWatch') ? look('Следени от вас', d.watches, '#/procurement?tab=watch', 'info') : null))),
+        h('p', { class: 'small muted m-0' }, 'Сигналите са структурни – насочват към преглед, не са оценка за нарушение.'))));
+}
+
+function procFilterForm(q, fields, tab) {
+  const form = h('form', { class: 'card stack mb-16' }, h('div', { class: 'filters m-0' }, fields), h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, 'Търси'), h('a', { class: 'btn', href: '#/procurement?tab=' + tab }, 'Изчисти')));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const p = new URLSearchParams({ tab });
+    [...form.elements].forEach(el => { if (!el.name) return; if (el.type === 'checkbox') { if (el.checked) p.set(el.name, '1'); } else if (el.value) p.set(el.name, el.value); });
+    location.hash = '#/procurement?' + p.toString();
+  });
+  return form;
+}
+const sel = (name, opts, val, label) => h('select', { name, 'aria-label': label }, opts.map(([v, t]) => h('option', { value: v, selected: String(val || '') === v }, t)));
+const chk = (name, label, val) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name, checked: !!val }), h('span', null, label));
+
+async function procContractsTab(q) {
+  const args = { q: q.get('q') || '', year: q.get('year') || '', proc: q.get('proc') || '', cpv: q.get('cpv') || '', kind: q.get('kind') || '', eu: !!q.get('eu'), one: !!q.get('one'), annex: !!q.get('annex'), signals: !!q.get('signals'), sort: q.get('sort') || '', page: Number(q.get('page')) || 0, eik: q.get('eik') || '', role: q.get('role') || '' };
+  const years = []; for (let y = new Date().getFullYear(); y >= 2020; y--) years.push([String(y), String(y)]);
+  const form = procFilterForm(q, [
+    h('input', { type: 'search', name: 'q', value: args.q, placeholder: 'Предмет, възложител, изпълнител, ЕИК или УНП', 'aria-label': 'Търсене', class: 'grow' }),
+    sel('year', [['', 'Всички години']].concat(years), args.year, 'Година'), sel('proc', PROC_KINDS, args.proc, 'Процедура'),
+    sel('cpv', [['', 'Всички сектори (CPV)']].concat(CPV_DIV.map(([k, t]) => [k, k + ' ' + t])), args.cpv, 'Сектор'),
+    sel('kind', [['', 'Доставки, услуги, строителство'], ['Доставки', 'Доставки'], ['Услуги', 'Услуги'], ['Строителство', 'Строителство']], args.kind, 'Вид'),
+    sel('sort', [['', 'Най-нови'], ['value', 'Най-голяма стойност (при търсене)']], args.sort, 'Подреждане'),
+    chk('eu', 'ЕС финансиране', args.eu), chk('one', 'една оферта', args.one), chk('annex', 'анекс над 50%', args.annex), chk('signals', 'само със сигнали', args.signals),
+    args.eik ? h('input', { type: 'hidden', name: 'eik', value: args.eik }) : null, args.role ? h('input', { type: 'hidden', name: 'role', value: args.role }) : null
+  ], 'contracts');
+  const body = h('div', null, h('p', { class: 'loading' }, 'Търсене…'));
+  setView(head('Обществени поръчки', h('button', { class: 'btn', onclick: () => procCsv(args) }, '⬇ CSV')), procTabs('contracts'), form, body);
+  try {
+    const r = await api('proc.contracts', args);
+    const nav = p => { const x = new URLSearchParams(q); x.set('page', String(p)); return '#/procurement?' + x.toString(); };
+    body.replaceChildren(h('section', { class: 'card stack' },
+      h('p', { class: 'small muted m-0' }, r.total ? r.total.n.toLocaleString('bg-BG') + ' договора · ' + EUR(r.total.eur) : 'Показани ' + r.rows.length + (r.more ? '+' : '') + ' договора (най-новите първо)' + (args.page ? ' · страница ' + (args.page + 1) : '')),
+      contractRows(r.rows),
+      args.page || r.more ? h('div', { class: 'actions' }, args.page ? h('a', { class: 'btn sm', href: nav(args.page - 1) }, '← Предишни') : null, r.more ? h('a', { class: 'btn sm', href: nav(args.page + 1) }, 'Следващи →') : null) : null));
+  } catch (e) { body.replaceChildren(h('p', { class: 'err' }, e.message)); }
+}
+
+async function procCsv(args) {
+  try {
+    const r = await api('proc.contracts', Object.assign({}, args, { csv: true }));
+    const cols = [['cdate', 'Дата'], ['unp', 'УНП'], ['cno', 'Договор №'], ['subject', 'Предмет'], ['cpv', 'CPV'], ['kind', 'Вид'], ['proc', 'Процедура'], ['buyer_eik', 'ЕИК възложител'], ['buyer', 'Възложител'],
+      ['sup_eik', 'ЕИК изпълнител'], ['sup', 'Изпълнител'], ['value', 'Стойност'], ['cur', 'Валута'], ['eur', 'Стойност (EUR)'], ['offers', 'Оферти'], ['ann', 'Анекси'], ['ann_pct', 'Промяна с анекси (%)']];
+    const q = v => (v === null || v === undefined ? '' : /[";\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v));
+    const text = '﻿' + [cols.map(c => c[1]).join(';')].concat(r.rows.map(x => cols.map(c => q(x[c[0]])).join(';'))).join('\r\n');
+    const a = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' })), download: 'обществени-поръчки-' + todayIso() + '.csv' });
+    document.body.append(a); a.click(); a.remove();
+    toast(r.rows.length + ' договора' + (r.rows.length >= 2000 ? ' (първите 2000 – стеснете търсенето)' : '') + '.');
+  } catch (e) { toast(e.message); }
+}
+
+async function procContractPage(id) {
+  loading();
+  let d;
+  try { d = await api('proc.contract', { id }); } catch (e) { return failView(e); }
+  const c = d.contract, links = d.links || {};
+  const buyer = { eik: c.buyer_eik, name: c.buyer };
+  setView(head(String(c.subject || 'Договор').slice(0, 200)),
+    h('div', { class: 'actions mb-16' },
+      can('reqCreate') && c.buyer_eik ? h('button', { class: 'btn primary', onclick: () => zdoiRequest(buyer, links, contractPoints(c), 'Договор № ' + (c.cno || '') + ' – ' + String(c.subject || '').slice(0, 120)) }, '+ Заявление по ЗДОИ до възложителя') : null,
+      c.tender_id ? h('a', { class: 'btn', href: eopUrl(c.tender_id), target: '_blank', rel: 'noopener noreferrer' }, 'Отвори в ЦАИС ЕОП ↗') : null,
+      c.ted ? h('a', { class: 'btn', href: c.ted, target: '_blank', rel: 'noopener noreferrer' }, 'TED ↗') : null,
+      c.buyer_eik ? h('a', { class: 'btn', href: '#/verify?eik=' + c.buyer_eik }, 'Провери възложителя') : null,
+      c.sup_eik ? h('a', { class: 'btn', href: '#/verify?eik=' + c.sup_eik }, 'Провери изпълнителя') : null,
+      watchBtn('unp', c.unp, 'поръчка ' + c.unp)),
+    h('div', { class: 'grid-main' },
+      h('div', { class: 'stack' },
+        h('section', { class: 'card stack' }, h('h2', null, 'Договор'),
+          kv([['УНП / № на договора', h('span', { class: 'mono' }, c.unp + (c.cno ? ' · № ' + c.cno : '') + (c.cdate ? ' от ' + fmtDate(c.cdate) : '') + (c.lot ? ' · ' + c.lot : ''))],
+            ['Възложител', [h('a', { href: procLink.buyer(c.buyer_eik) }, c.buyer), ' ', h('span', { class: 'muted' }, 'ЕИК ' + c.buyer_eik), links.addressee ? h('span', { class: 'pill ok ml-4' }, 'в адресатите') : null, h('div', { class: 'small muted' }, [c.buyer_type, c.buyer_act].filter(Boolean).join(' · '))]],
+            ['Изпълнител', [h('a', { href: procLink.supplier(c.sup_eik, c.sup_key) }, c.sup), c.sup_eik ? h('span', { class: 'muted' }, ' ЕИК ' + c.sup_eik) : null, h('div', { class: 'small muted' }, [c.sup_size, c.sup_nuts].filter(Boolean).join(' · '))]],
+            d.members.length ? ['Членове на обединението', h('ul', { class: 'list-plain' }, d.members.map(m => h('li', null, h('a', { href: procLink.supplier(m.eik) }, m.name), h('span', { class: 'muted' }, ' ЕИК ' + m.eik))))] : null,
+            ['Процедура', [c.proc, c.basis, c.award].filter(Boolean).join(' · ')],
+            ['Обект / CPV', [c.kind, (c.cpv || '') + ' ' + (c.cpv_desc || '')].filter(x => x && x.trim()).join(' · ')],
+            c.tender && c.tender !== c.subject ? ['Поръчка', c.tender] : null,
+            ['Прогнозна стойност', c.est !== null ? (c.est.toLocaleString('bg-BG', { minimumFractionDigits: 2 }) + ' ' + (c.est_cur || '') + ' (за цялата поръчка)') : '—'],
+            ['Стойност на договора', h('b', null, c.value !== null ? c.value.toLocaleString('bg-BG', { minimumFractionDigits: 2 }) + ' ' + (c.cur || '') + (c.cur === 'BGN' && c.eur ? ' (' + EUR(c.eur) + ')' : '') : '—')],
+            ['Срок', c.period ? c.period + ' дни' : '—'],
+            ['Оферти', c.offers === null ? '—' : c.offers + ' (от МСП ' + c.sme + ', отстранени ' + c.disq + ')'],
+            ['Финансиране', c.eu ? 'ЕС' + (c.eu_prog ? ' – ' + c.eu_prog : '') : 'Национално'],
+            ['Рамково споразумение', c.fw ? 'Да' : 'Не'],
+            ['Подизпълнители', c.subc || '—'],
+            ['Публикувано', fmtTime(c.pub)]])),
+        h('section', { class: 'card stack' }, h('h2', null, 'Анекси (' + d.annexes.length + ')'),
+          d.annexes.length ? table(['Публикуван', 'Основание', 'Преди', 'След', 'Промяна'], d.annexes.map(a => h('tr', null,
+            h('td', { class: 'nowrap' }, fmtDate(a.pub)), h('td', null, a.reason || '—', a.descr ? h('details', null, h('summary', { class: 'small' }, 'Описание'), h('p', { class: 'small pre' }, a.descr + (a.reason_desc ? '\n\n' + a.reason_desc : ''))) : null),
+            h('td', { class: 'num nowrap' }, a.before !== null ? a.before.toLocaleString('bg-BG', { minimumFractionDigits: 2 }) + ' ' + a.cur : '—'),
+            h('td', { class: 'num nowrap' }, a.after !== null ? a.after.toLocaleString('bg-BG', { minimumFractionDigits: 2 }) + ' ' + a.cur : '—'),
+            h('td', { class: 'num nowrap' }, a.pct === null ? '—' : h('span', { class: a.pct > 50 ? 'pill bad' : a.pct > 0 ? 'pill warn' : 'pill' }, (a.pct > 0 ? '+' : '') + a.pct + '%')))))
+            : h('p', { class: 'empty' }, 'Няма публикувани анекси.'),
+          c.ann_pct !== null && c.ann ? h('p', { class: 'small ' + (c.ann_pct > 50 ? 'warn-text' : 'muted') }, 'Обща промяна спрямо първоначалната стойност: ' + (c.ann_pct > 0 ? '+' : '') + c.ann_pct + '%' + (c.ann_pct > 50 ? ' – над 50% (чл. 116, ал. 2 ЗОП).' : '.')) : null),
+        d.siblings.length ? h('section', { class: 'card stack' }, h('h2', null, 'Други договори по поръчката (' + d.siblings.length + ')'), contractRows(d.siblings, 'buyer')) : null),
+      h('div', { class: 'stack' },
+        h('section', { class: 'card stack' }, h('h2', null, 'Сигнали за преглед'), procSignals(c).length ? h('div', { class: 'actions' }, procSignals(c)) : h('p', { class: 'muted small' }, 'Няма структурни сигнали.'),
+          h('p', { class: 'small muted m-0' }, 'Една оферта, възлагане без обявление и анекси над 50% насочват към преглед – не са оценка за нарушение.')),
+        h('section', { class: 'card stack' }, h('h2', null, 'Връзка с ЗДОИ4You'),
+          links.requests && links.requests.length ? h('ul', { class: 'list-plain' }, links.requests.map(r => h('li', null, h('a', { href: '#/request/' + encodeURIComponent(r.regNo) }, r.regNo), ' ', h('span', { class: 'small' }, r.title || ''), ' ', h('span', { class: 'pill' }, r.status))))
+            : h('p', { class: 'small muted m-0' }, 'Няма ваши преписки до този възложител.'),
+          h('p', { class: 'small muted m-0' }, '„Заявление по ЗДОИ“ отваря ново заявление до възложителя с готови точки: договорът и анексите, протоколите на комисията, документите за изпълнението и плащанията.')))));
+}
+
+async function procBuyerPage(eik) {
+  loading();
+  let d;
+  try { d = await api('proc.buyer', { eik }); } catch (e) { return failView(e); }
+  const a = d.agg || { n: d.contracts.length, eur: d.contracts.reduce((s, c) => s + (c.eur || 0), 0), one: d.contracts.filter(c => c.offers === 1).length };
+  const tile = (n, label) => h('div', { class: 'card tile' }, h('b', null, n), h('span', { class: 'muted' }, label));
+  setView(head(d.name, h('span', { class: 'small muted' }, 'ЕИК ' + d.eik), d.links.addressee ? h('span', { class: 'pill ok' }, 'в адресатите') : null),
+    h('div', { class: 'actions mb-16' },
+      can('reqCreate') ? h('button', { class: 'btn primary', onclick: () => zdoiRequest({ eik: d.eik, name: d.name }, d.links, ['Списък на сключените договори за обществени поръчки за периода ___ с предмет, изпълнител, стойност и срок', 'Копия от договорите и анексите към тях', 'Информация за извършените плащания по договорите'], 'Обществени поръчки на ' + d.name) }, '+ Заявление по ЗДОИ') : null,
+      h('a', { class: 'btn', href: '#/procurement?tab=contracts&eik=' + d.eik + '&role=buyer' }, 'Всички договори и филтри'),
+      h('a', { class: 'btn', href: '#/verify?eik=' + d.eik }, 'Провери в регистрите'),
+      watchBtn('eik', d.eik, d.name)),
+    h('div', { class: 'tiles mb-16' }, tile(a.n.toLocaleString('bg-BG'), 'договора'), tile(EURM(a.eur), 'обща стойност'), tile(a.one, 'с една оферта'), tile(d.tenders.length, 'отворени поръчки')),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card stack' }, h('h2', null, 'Към кои изпълнители'), barRows(d.suppliers, r => procLink.supplier(r.eik, r.key))),
+      h('section', { class: 'card stack' }, h('h2', null, 'По години'), yearCols(d.years),
+        h('h3', { class: 'mt-8' }, 'Преписки по ЗДОИ до този възложител'),
+        d.links.requests.length ? h('ul', { class: 'list-plain' }, d.links.requests.map(r => h('li', null, h('a', { href: '#/request/' + encodeURIComponent(r.regNo) }, r.regNo), ' ', h('span', { class: 'small' }, r.title || ''), ' ', h('span', { class: 'pill' }, r.status)))) : h('p', { class: 'small muted' }, 'Няма.'))),
+    d.tenders.length ? h('section', { class: 'card stack mt-16' }, h('h2', null, 'Отворени поръчки'), tenderRows(d.tenders, false)) : null,
+    h('section', { class: 'card stack mt-16' }, h('h2', null, 'Договори (последните ' + d.contracts.length + ')'), contractRows(d.contracts, 'buyer')));
+}
+
+async function procSupplierPage(eik, key) {
+  loading();
+  let d;
+  try { d = await api('proc.supplier', { eik, key }); } catch (e) { return failView(e); }
+  const t = d.totals, tile = (n, label) => h('div', { class: 'card tile' }, h('b', null, n), h('span', { class: 'muted' }, label));
+  setView(head(d.name || eik, eik ? h('span', { class: 'small muted' }, 'ЕИК ' + eik) : null),
+    h('div', { class: 'actions mb-16' },
+      eik ? h('a', { class: 'btn', href: '#/procurement?tab=contracts&eik=' + eik + '&role=supplier' }, 'Всички договори и филтри') : null,
+      eik ? h('a', { class: 'btn primary', href: '#/verify?eik=' + eik }, 'Управление и собственост (регистри)') : null,
+      watchBtn('eik', eik, d.name)),
+    h('div', { class: 'tiles mb-16' }, tile(t.n.toLocaleString('bg-BG'), 'спечелени договора' + (t.grp ? ' (' + t.grp + ' в обединение)' : '')), tile(EURM(t.eur), 'обща стойност'), tile(t.buyers, 'възложители'), tile(t.one || 0, 'с една оферта')),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card stack' }, h('h2', null, 'От кои възложители'), barRows(d.buyers, r => procLink.buyer(r.eik))),
+      h('section', { class: 'card stack' }, h('h2', null, 'По години'), yearCols(d.years))),
+    h('section', { class: 'card stack mt-16' }, h('h2', null, 'Договори (последните ' + d.contracts.length + ')'), contractRows(d.contracts, 'supplier')));
+}
+
+function tenderRows(rows, withBuyer = true) {
+  return table(['Срок за оферти', 'Предмет', withBuyer ? 'Възложител' : null, 'Прогнозна стойност', ''].filter(x => x !== null), rows.map(t => {
+    const left = daysBetween(todayIso(), String(t.deadline).slice(0, 10));
+    return h('tr', null,
+      h('td', { class: 'nowrap' }, fmtDate(t.deadline), h('div', { class: 'small ' + dueClass(left) }, dueText(left))),
+      h('td', null, String(t.subject || '').slice(0, 200), h('div', { class: 'small muted' }, [t.unp, t.cpv, t.proc, t.lots ? t.lots + ' позиции' : '', t.eu ? 'ЕС' : ''].filter(Boolean).join(' · '))),
+      withBuyer ? h('td', null, t.buyer_eik ? h('a', { href: procLink.buyer(t.buyer_eik) }, t.buyer) : t.buyer) : null,
+      h('td', { class: 'num nowrap' }, t.eur !== null ? EUR(t.eur) : t.est !== null ? t.est + ' ' + (t.cur || '') : '—'),
+      h('td', null, t.url ? h('a', { class: 'btn sm', href: t.url, target: '_blank', rel: 'noopener noreferrer' }, 'ЦАИС ↗') : null));
+  }), 'Няма отворени поръчки.');
+}
+
+async function procTendersTab(q) {
+  const args = { q: q.get('q') || '', cpv: q.get('cpv') || '', kind: q.get('kind') || '', eu: !!q.get('eu'), green: !!q.get('green'), page: Number(q.get('page')) || 0 };
+  const form = procFilterForm(q, [
+    h('input', { type: 'search', name: 'q', value: args.q, placeholder: 'Предмет или възложител', 'aria-label': 'Търсене', class: 'grow' }),
+    sel('cpv', [['', 'Всички сектори (CPV)']].concat(CPV_DIV.map(([k, t]) => [k, k + ' ' + t])), args.cpv, 'Сектор'),
+    sel('kind', [['', 'Доставки, услуги, строителство'], ['Доставки', 'Доставки'], ['Услуги', 'Услуги'], ['Строителство', 'Строителство']], args.kind, 'Вид'),
+    chk('eu', 'ЕС финансиране', args.eu), chk('green', 'зелени / социални', args.green)
+  ], 'tenders');
+  const body = h('div', null, h('p', { class: 'loading' }, 'Зареждане…'));
+  setView(head('Обществени поръчки'), procTabs('tenders'), h('p', { class: 'small muted mb-12' }, 'Обявените поръчки с предстоящ срок за подаване на оферти (от последните 90 дни на заредените данни).'), form, body);
+  try {
+    const r = await api('proc.tenders', args);
+    const nav = p => { const x = new URLSearchParams(q); x.set('page', String(p)); return '#/procurement?' + x.toString(); };
+    body.replaceChildren(h('section', { class: 'card stack' }, tenderRows(r.rows),
+      args.page || r.more ? h('div', { class: 'actions' }, args.page ? h('a', { class: 'btn sm', href: nav(args.page - 1) }, '← Предишни') : null, r.more ? h('a', { class: 'btn sm', href: nav(args.page + 1) }, 'Следващи →') : null) : null));
+  } catch (e) { body.replaceChildren(h('p', { class: 'err' }, e.message)); }
+}
+
+async function procWatchTab() {
+  loading();
+  let d;
+  try { d = await api('proc.watches'); } catch (e) { return failView(e); }
+  const kind = h('select', { 'aria-label': 'Какво' }, h('option', { value: 'eik' }, 'ЕИК (възложител или изпълнител)'), h('option', { value: 'unp' }, 'УНП (поръчка)'));
+  const key = h('input', { type: 'text', maxlength: 30, placeholder: 'ЕИК или УНП (напр. 00055-2026-0002)', 'aria-label': 'ЕИК или УНП' });
+  const label = h('input', { type: 'text', maxlength: 200, placeholder: 'Бележка (по желание)', 'aria-label': 'Бележка' });
+  setView(head('Обществени поръчки'), procTabs('watch'),
+    h('p', { class: 'small muted mb-12' }, 'При всеки нов ден от ЦАИС ЕОП получавате имейл, ако има нов договор, анекс или обявена поръчка по това, което следите.'),
+    h('div', { class: 'card stack mb-16' }, h('div', { class: 'filters m-0' }, kind, key, label, h('button', { class: 'btn primary', onclick: async () => {
+      try { await api('proc.watch', { kind: kind.value, key: key.value.trim(), label: label.value.trim(), on: true }); toast('Добавено.'); procWatchTab(); } catch (e) { toast(e.message); }
+    } }, 'Следи'))),
+    h('section', { class: 'card stack' }, table(['Следено', 'Бележка', 'От', 'Последно събитие', ''], d.watches.map(w => h('tr', null,
+      h('td', null, w.kind === 'eik' ? h('a', { href: procLink.buyer(w.key) }, 'ЕИК ' + w.key) : h('a', { href: '#/procurement?tab=contracts&q=' + encodeURIComponent(w.key) }, 'УНП ' + w.key)),
+      h('td', null, w.label || '—'), h('td', { class: 'nowrap' }, fmtDate(w.at)), h('td', { class: 'nowrap' }, w.last ? fmtDate(w.last) : '—'),
+      h('td', null, h('button', { class: 'btn sm', onclick: async () => { try { await api('proc.watch', { kind: w.kind, key: w.key, on: false }); procWatchTab(); } catch (e) { toast(e.message); } } }, 'Спри')))), 'Не следите нищо. Бутонът „☆ Следи“ е и на страниците на договорите, възложителите и изпълнителите.')));
+}
+
+async function procDataTab() {
+  loading();
+  let d;
+  try { d = await api('proc.status'); } catch (e) { return failView(e); }
+  if (d.off) return setView(head('Обществени поръчки'), procTabs('data'), h('p', { class: 'err' }, 'Базата за обществените поръчки не е свързана.'));
+  const day = h('input', { type: 'date', min: d.start, max: todayIso(), 'aria-label': 'Ден' });
+  const run = async (btn, args) => {
+    btn.disabled = true;
+    try { const r = await api('proc.load', args); toast(r.day ? 'Зареден ' + fmtDate(r.day) + ': ' + r.contracts + ' договора, ' + r.annexes + ' анекса.' : r.forward ? 'Зареден ' + fmtDate(r.forward.day) + '.' : r.back ? 'Зареден ' + fmtDate(r.back.day) + ' (история).' : r.budget ? 'Дневният лимит на записите е достигнат – продължава утре.' : 'Няма нов ден за зареждане.'); procDataTab(); } catch (e) { toast(e.message); btn.disabled = false; }
+  };
+  setView(head('Обществени поръчки'), procTabs('data'),
+    h('div', { class: 'grid2' },
+      h('section', { class: 'card stack' }, h('h2', null, 'Състояние'),
+        kv([['Източник', h('a', { href: 'https://storage.eop.bg/', target: '_blank', rel: 'noopener noreferrer' }, 'Отворени данни на ЦАИС ЕОП (storage.eop.bg)')],
+          ['Заредени дни', (d.days.n || 0) + (d.days.n ? ' (от ' + fmtDate(d.days.lo) + ' до ' + fmtDate(d.days.hi) + ')' : '')],
+          ['Договори / анекси', (d.days.c || 0).toLocaleString('bg-BG') + ' / ' + (d.days.a || 0).toLocaleString('bg-BG')],
+          ['Отворени поръчки в базата', d.tables.tenders], ['Следени (всички потребители)', d.tables.watches],
+          ['Записи днес', d.used.toLocaleString('bg-BG') + ' от ' + d.limit.toLocaleString('bg-BG') + ' (дневен лимит за историята)'],
+          ['История', d.state.lo && d.state.lo > d.start ? 'зарежда се назад – стигнала е до ' + fmtDate(d.state.lo) : d.state.lo ? 'заредена от ' + fmtDate(d.start) : 'още не е започнала']]),
+        h('p', { class: 'small muted m-0' }, 'Автоматичната задача зарежда новия ден всяка сутрин (щом ЦАИС ЕОП го публикува), а между тях – по един ден от историята назад до ' + fmtDate(d.start) + ', в рамките на дневния лимит на базата.')),
+      h('section', { class: 'card stack' }, h('h2', null, 'Ръчно зареждане'),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary', onclick: e => run(e.target, {}) }, 'Зареди следващия ден')),
+        h('div', { class: 'filters m-0' }, day, h('button', { class: 'btn', onclick: e => { if (!day.value) return toast('Изберете ден.'); run(e.target, { day: day.value }); } }, 'Зареди избрания ден')),
+        h('p', { class: 'small muted m-0' }, 'Повторното зареждане на ден не дублира договорите и класациите.'))),
+    h('section', { class: 'card stack mt-16' }, h('h2', null, 'Последно заредени'), table(['Ден', 'Състояние', 'Кога', 'Договори', 'Анекси', 'Поръчки', 'Записа'], d.recent.map(x => h('tr', null,
+      h('td', null, fmtDate(x.day)), h('td', null, h('span', { class: 'pill ' + (x.status === 'ok' ? 'ok' : 'warn') }, x.status)), h('td', null, fmtTime(x.at)),
+      h('td', { class: 'num' }, x.contracts), h('td', { class: 'num' }, x.annexes), h('td', { class: 'num' }, x.tenders), h('td', { class: 'num' }, x.writes))))));
+}
+
+/* „Проверки в регистрите“: обществените поръчки на организацията */
+function procCard(p, eik) {
+  if (!p) return null;
+  if (p.error) return h('section', { class: 'card stack' }, h('h3', { class: 'm-0' }, 'Обществени поръчки'), h('p', { class: 'warn-text small' }, p.error));
+  const tile = (n, label) => h('div', { class: 'tile-plain' }, h('b', null, n), h('span', { class: 'small muted' }, label));
+  return h('section', { class: 'card stack' }, h('div', { class: 'head m-0' }, h('h3', { class: 'm-0' }, 'Обществени поръчки'), p.any ? h('span', { class: 'pill info' }, 'има записи') : h('span', { class: 'pill' }, 'няма записи')),
+    p.any ? [
+      h('div', { class: 'tiles' }, tile(p.supplier.n + (p.group.n ? ' + ' + p.group.n : ''), 'договора като изпълнител' + (p.group.n ? ' (+ в обединение)' : '')), tile(EURM((p.supplier.eur || 0) + (p.group.eur || 0)), 'спечелени'),
+        tile(p.buyer.n, 'договора като възложител'), tile(EURM(p.buyer.eur || 0), 'възложени')),
+      contractRows(p.recent.map(c => Object.assign({}, c)), 'both'),
+      h('div', { class: 'actions' },
+        p.supplier.n || p.group.n ? h('a', { class: 'btn sm', href: procLink.supplier(eik) }, 'Профил на изпълнителя →') : null,
+        p.buyer.n ? h('a', { class: 'btn sm', href: procLink.buyer(eik) }, 'Профил на възложителя →') : null)
+    ] : h('p', { class: 'small muted m-0' }, 'Няма договори в заредените данни от ЦАИС ЕОП (като възложител, изпълнител или член на обединение).'));
+}
+/* спечелените поръчки на организация в списъка с участия на физическо лице */
+const procBadge = (map, uic) => {
+  const x = map && !map.error && map[uic];
+  if (!x || !(x.won || x.group || x.bought)) return null;
+  return h('a', { class: 'pill info ml-4', href: x.won || x.group ? procLink.supplier(uic) : procLink.buyer(uic), title: 'Обществени поръчки (ЦАИС ЕОП)' },
+    (x.won || x.group ? (x.won + x.group) + ' дог. · ' + EURM(x.wonEur + x.groupEur) : '') + (x.bought ? (x.won || x.group ? ' · ' : '') + 'възложител: ' + x.bought : ''));
+};
+
 /* ---------- маршрути ---------- */
 
 /* връзка от имейл: страницата се помни до входа (и до избора на лице) и се отваря след него */
@@ -4152,6 +4512,7 @@ async function route() {
     case 'calc': return calcView();
     case 'kep': return kepView();
     case 'verify': return verifyView(query);
+    case 'procurement': return procView(query, parts);
     case 'help': return helpView(query);
     case 'tickets': return ticketsView(query);
     case 'practice': return !parts[1] ? practiceView(query) : parts[1] === 'new' ? practiceEditView('') : parts[2] === 'edit' ? practiceEditView(parts[1]) : practicePage(parts[1], query);

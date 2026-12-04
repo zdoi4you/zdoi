@@ -15,9 +15,12 @@ test('права: старите записи се разгръщат, набл�
   const legacyAdmin = permsOf({ role: 'Администратор', perms: JSON.stringify(['casesAll']) });
   assert.ok(legacyAdmin.users && legacyAdmin.system && legacyAdmin.assign);
   const viewer = permsOf({ role: 'Наблюдател', perms: JSON.stringify({ v: 2, p: ['casesAll', 'reqCreate', 'inReg'] }) });
-  assert.deepEqual(Object.keys(viewer).sort(), ['casesAll', 'inReg']);
+  // записите от преди обществените поръчки получават новите права по подразбиране
+  assert.deepEqual(Object.keys(viewer).sort(), ['casesAll', 'inReg', 'procView']);
   const staff = permsOf({ role: 'Служител', perms: JSON.stringify({ v: 2, p: ['reqCreate', 'users', 'assign'] }) });
-  assert.deepEqual(Object.keys(staff), ['reqCreate']);
+  assert.deepEqual(Object.keys(staff).sort(), ['procView', 'procWatch', 'reqCreate']);
+  const known = permsOf({ role: 'Служител', perms: JSON.stringify({ v: 2, p: ['reqCreate'], k: ['procView', 'procWatch', 'procData'] }) });
+  assert.deepEqual(Object.keys(known), ['reqCreate']);
   assert.ok(permsOf({ role: 'Суперадминистратор', perms: JSON.stringify({ v: 2, p: [] }) }).system);
 });
 

@@ -52,7 +52,9 @@ export const PERM_GROUPS = [
   ]],
   ['Справочници', [
     ['courts', 'Води съдебни дела'],
-    ['addressees', 'Въвежда и променя адресати']
+    ['addressees', 'Въвежда и променя адресати'],
+    ['procView', 'Вижда обществените поръчки (договори, възложители, изпълнители, отворени поръчки)'],
+    ['procWatch', 'Следи възложители, изпълнители и поръчки (имейл при нов договор, анекс или поръчка)']
   ]],
   ['Администрация', [
     ['assign', 'Разпределя преписки на други и сменя отговорника'],
@@ -64,12 +66,15 @@ export const PERM_GROUPS = [
     ['system', 'Системни настройки (поща, вход, КЕП, номерация)'],
     ['tickets', 'Обработва тикетите на всички (статус, отговорник, отговори, вътрешни бележки)'],
     ['help', 'Редактира ръководството (раздели, за кого се виждат, импорт)'],
-    ['practice', 'Одобрява, редактира и изтрива съдебната практика']
+    ['practice', 'Одобрява, редактира и изтрива съдебната практика'],
+    ['procData', 'Зарежда данните за обществените поръчки и вижда състоянието им']
   ]]
 ];
 export const PERMS = PERM_GROUPS.flatMap(([, list]) => list.map(([k]) => k));
 export const ADMIN_PERMS = PERM_GROUPS.find(([g]) => g === 'Администрация')[1].map(([k]) => k);
-export const VIEW_PERMS = ['casesAll', 'outReg', 'inReg'];
+export const VIEW_PERMS = ['casesAll', 'outReg', 'inReg', 'procView'];
+/* правата, добавени след като правата на потребителя са записани: включени по подразбиране, докато не се зададат изрично */
+export const NEW_DEFAULT_PERMS = ['procView', 'procWatch', 'procData'];
 const WORK = PERMS.filter(k => !ADMIN_PERMS.includes(k));
 export const ROLE_PERMS = {
   [ROLE_SUPER]: PERMS,

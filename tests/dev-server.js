@@ -13,6 +13,7 @@ import { MemoryStore, MemoryKV } from '../worker/src/store/memory.js';
 import { makeApp } from '../worker/src/core.js';
 import * as auth from '../worker/src/auth.js';
 import { webcrypto } from 'node:crypto';
+import { d1 } from './d1mock.js';
 
 const PORT = Number(process.env.PORT) || 8787;
 const ORIGIN = 'http://127.0.0.1:' + PORT;
@@ -29,6 +30,8 @@ const mailbox = {
 const env = {
   APP_URL: ORIGIN + '/', PEPPER: 'dev-pepper-'.padEnd(48, 'x'), SETUP_KEY: 'dev', MAILBOX: 'priemna@zdoi.eu', __mailbox: mailbox,
   __store: new MemoryStore(), __kv: new MemoryKV(),
+  // обществени поръчки: SQLite в паметта; дните се теглят от истинския storage.eop.bg (DEV_EOP_DAYS=2026-12-01,2026-12-02)
+  EOP: d1(),
   // външен вход (по желание): GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… node tests/dev-server.js
   ...Object.fromEntries(['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET'].filter(k => process.env[k]).map(k => [k, process.env[k]])),
   __mailer: async (to, subject, text) => console.log('\n✉  ' + to + ' – ' + subject + '\n' + text.split('\n').map(l => '   ' + l).join('\n'))
@@ -44,6 +47,8 @@ async function preHash(username, password) {
 
 async function seed() {
   const app = makeApp(env, env.__store, env.__kv, null);
+  const { procLoad } = await import('../worker/src/procure.js');
+  for (const day of (process.env.DEV_EOP_DAYS || '').split(',').filter(Boolean)) procLoad({ day }, {}, app).then(r => console.log('ЦАИС ЕОП ' + day + ': ' + r.contracts + ' договора'), e => console.log('ЦАИС ЕОП ' + day + ': ' + e.message));
   await setup(app, { username: 'admin', email: 'admin@example.org', name: 'Суперадминистратор' });
   const u = await auth.findUser(app, 'admin');
   await env.__store.patch('users', u._id, Object.assign(await auth.setPassword(app, await preHash('admin', 'admin-parola-123')), { inviteHash: '', inviteExp: '' }));

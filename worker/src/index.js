@@ -24,6 +24,7 @@ import * as persons from './persons.js';
 import * as courts from './courts.js';
 import * as registry from './registry.js';
 import * as verify from './verify.js';
+import * as procure from './procure.js';
 import * as help from './help.js';
 import * as practice from './practice.js';
 import { ROLE_SUPER, isAdminRole } from './config.js';
@@ -74,6 +75,16 @@ export const ACTIONS = {
   'addressee.save': { auth: 'user', perm: 'addressees', fn: cases.addresseeSave },
   'registry.search': { auth: 'user', fn: registry.registrySearch },
   'verify.eik': { auth: 'user', fn: verify.verifyEik },
+  'proc.overview': { auth: 'user', perm: 'procView', fn: procure.procOverview },
+  'proc.contracts': { auth: 'user', perm: 'procView', fn: procure.procContracts },
+  'proc.contract': { auth: 'user', perm: 'procView', fn: procure.procContract },
+  'proc.buyer': { auth: 'user', perm: 'procView', fn: procure.procBuyer },
+  'proc.supplier': { auth: 'user', perm: 'procView', fn: procure.procSupplier },
+  'proc.tenders': { auth: 'user', perm: 'procView', fn: procure.procTenders },
+  'proc.watches': { auth: 'user', perm: 'procWatch', fn: procure.procWatches },
+  'proc.watch': { auth: 'user', perm: 'procWatch', fn: procure.procWatch },
+  'proc.status': { auth: 'admin', perm: 'procData', fn: procure.procStatus },
+  'proc.load': { auth: 'admin', perm: 'procData', fn: procure.procLoad },
   'verify.person': { auth: 'user', fn: verify.verifyPerson },
   'verify.name': { auth: 'user', fn: verify.verifyName },
   'help.list': { auth: 'user', fn: help.helpList },
@@ -163,11 +174,11 @@ export const ACTIONS = {
 /*
  * На всеки 5 минути: насрочените писма, пощата, напомнянията и сертификатът за КЕП. Тежките задачи с много външни заявки
  * се редуват (Cloudflare позволява до 50 на пускане): 0 – училищата (МОН), 1 – публичните предприятия (АППК),
- * 2 – делата в ЕПЕП и наборите от data.egov.bg. Всяка тежка задача идва на 15 минути.
+ * 2 – делата в ЕПЕП и наборите от data.egov.bg, 3 – обществените поръчки (ЦАИС ЕОП). Всяка тежка задача идва на 20 минути.
  */
 const quiet = (label, p, show) => p.then(r => { if (!show || show(r)) console.log(label, JSON.stringify(r)); }, e => console.error(label + ': ' + e.message));
 export async function runScheduled(app, at = Date.now()) {
-  const slot = Math.floor(at / 300000) % 3;
+  const slot = Math.floor(at / 300000) % 4;
   await quiet('схема', upgradeSchema(app), () => false);
   await quiet('адресати на съдебните документи', reqs.fixCourtRecipients(app), r => r.fixed && r.fixed.length);
   await quiet('насрочени писма', reqs.sendScheduled(app), r => r.due);
@@ -179,6 +190,7 @@ export async function runScheduled(app, at = Date.now()) {
     await quiet('ЕПЕП', courts.epepDaily(app, new Date(at), 4), r => r.checked || r.errors);
     await quiet('регистър', registry.registryDaily(app, new Date(at)), r => r.updated || r.iisda || r.mon);
   }
+  if (slot === 3) await quiet('обществени поръчки', procure.procTick(app, at), r => r.forward || r.back || r.skipped || r.backMissing);
   await quiet('сертификат за КЕП', acme.ensureCert(app), r => r && (r.renewed || r.error));
   return { slot };
 }

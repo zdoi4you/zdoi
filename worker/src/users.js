@@ -4,7 +4,7 @@
  * администраторът може да назначи първия (и себе си).
  */
 
-import { CFG, ROLE_SUPER, ROLE_VIEW, ROLES, PERMS, PERM_GROUPS, ADMIN_PERMS, VIEW_PERMS, ROLE_PERMS, isAdminRole, sessionMinOf } from './config.js';
+import { CFG, ROLE_SUPER, ROLE_VIEW, ROLES, PERMS, PERM_GROUPS, ADMIN_PERMS, VIEW_PERMS, ROLE_PERMS, NEW_DEFAULT_PERMS, isAdminRole, sessionMinOf } from './config.js';
 import { fail, str, line, stamp, isEmail, oneOf, view, byDesc } from './util.js';
 import { audit, mail } from './core.js';
 import { USER_RE, newInvite, inviteLink, accessMail, dropUser, findUser, permsOf, storedPerms, notifyOf, accessOf, endSessions } from './auth.js';
@@ -82,7 +82,7 @@ export async function usersSave(d, ctx, app) {
   if (wantPerms && permsChanged) {
     const own = grantable(ctx), extra = wantPerms.filter(p => !own.includes(p) && !(curPerms || []).includes(p));
     if (extra.length) fail('role', 'Не можете да дадете права, които нямате: ' + extra.join(', ') + '.');
-    v.perms = JSON.stringify({ v: 2, p: wantPerms });
+    v.perms = JSON.stringify({ v: 2, p: wantPerms, k: NEW_DEFAULT_PERMS }); // k: новите права, известни при записа
   } else if (wantPerms === null && permsChanged) v.perms = '';
   if (v.role === ROLE_SUPER && (!cur || cur.role !== ROLE_SUPER) && !ctx.super && !noSuper) fail('role', 'Роля „Суперадминистратор“ се дава само от суперадминистратор.');
   if (cur && cur.role === ROLE_SUPER && !ctx.super) fail('role', 'Суперадминистратор се променя само от суперадминистратор.');

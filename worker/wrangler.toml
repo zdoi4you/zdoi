@@ -23,6 +23,13 @@ crons = ["*/5 * * * *"]
 binding = "KV"
 id = "7a5361639ca94fc99f9ae3a528ba8079"
 
+
+# обществените поръчки (отворените данни на ЦАИС ЕОП): отделна SQL база
+[[d1_databases]]
+binding = "EOP"
+database_name = "adm-zdoi-eop"
+database_id = "588bbdd1-be62-4299-a669-4b317f7d331e"
+
 # публични стойности; тайните (PEPPER, SETUP_KEY, MS_PRIVATE_KEY) се задават с wrangler secret put
 [vars]
 APP_URL = "https://adm.zdoi.eu/"
