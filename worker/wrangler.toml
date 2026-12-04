@@ -52,3 +52,7 @@ MS_LOGIN_CLIENT_ID = "d33a4408-fdb0-4d3b-8d34-52634dfb75f5"
 # Google и Discord: тайните са GOOGLE_CLIENT_SECRET и DISCORD_CLIENT_SECRET (wrangler secret put)
 GOOGLE_CLIENT_ID = "838853307992-pm38r04rn6fbm08aq9t7t2nq1eru4keu.apps.googleusercontent.com"
 DISCORD_CLIENT_ID = "1572024839965900890"
+
+# логове на Worker-а в таблото на Cloudflare (грешки при изпращане, превишено процесорно време и др.)
+[observability]
+enabled = true

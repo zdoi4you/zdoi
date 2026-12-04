@@ -257,7 +257,12 @@ function onSubmit(form, fn) {
     if (err) err.remove();
     if (btn) btn.disabled = true;
     try { await fn(formValues(form)); }
-    catch (ex) { form.append(h('p', { class: 'err', role: 'alert' }, ex.message)); }
+    catch (ex) {
+      // грешката – точно над бутоните и на видимо място (в дългите прозорци иначе остава под тях, извън екрана)
+      const box = h('p', { class: 'err', role: 'alert' }, ex.message), act = [...form.children].reverse().find(x => x.classList && x.classList.contains('actions'));
+      if (act) form.insertBefore(box, act); else form.append(box);
+      box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
     finally { if (btn) btn.disabled = false; }
   });
 }

@@ -13,7 +13,7 @@ import { SCHEMA } from './schema.js';
 import { notifyOf } from './auth.js';
 import { usersBrief, assignCheck } from './users.js';
 import { courtView, courtsByReg } from './courts.js';
-import { getMailbox, plusOf, mailboxAddress, fromB64 } from './mailbox.js';
+import { getMailbox, plusOf, mailboxAddress, fromB64, toB64 } from './mailbox.js';
 import { REG_BASIS, allPersons, personOf, codeOf, orgProfile, boxOf, regNoFor, outNoFor, tagFor, allowedCodes, saveDefaultProfile, savePersonProfile } from './persons.js';
 
 export { REG_BASIS, orgProfile };
@@ -422,11 +422,7 @@ export async function docFile(d, ctx, app) {
   return { fileUrl: f.webUrl };
 }
 
-function b64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
+const b64 = toB64;
 
 export async function docDownload(d, ctx, app) {
   const doc = (await app.store.list('docs', { outNo: line(d.outNo, 30) }))[0];

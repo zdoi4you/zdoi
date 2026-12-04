@@ -8,7 +8,7 @@ import { ROLE_SUPER } from './config.js';
 import { fail, line, stamp, oneOf, isEmail, validEik, view } from './util.js';
 import { audit, cached, dropCache, setting, setSetting } from './core.js';
 import { accessOf, dropUser } from './auth.js';
-import { mailboxAddress, fromB64 } from './mailbox.js';
+import { mailboxAddress, fromB64, toB64 } from './mailbox.js';
 
 export const REG_BASIS = ['', 'ЕИК по Търговския закон (Търговски регистър)', 'Код по БУЛСТАТ (Закон за регистър БУЛСТАТ)'];
 export const DEFAULT_CODE = 'zdoi';
@@ -205,7 +205,6 @@ export async function addresseeScope(app, ctx, code) {
 const LOGO_KEY = 'plogo:';
 const LOGO_TYPES = ['image/png', 'image/jpeg'];
 const LOGO_MAX = 400 * 1024;
-const toB64 = bytes => { let s = ''; const a = new Uint8Array(bytes); for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); };
 
 async function logoPerson(app, ctx, code) {
   const p = (await allPersons(app)).find(x => x.code === line(code, 10));

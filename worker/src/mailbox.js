@@ -20,13 +20,16 @@ export const plusAddress = (env, tag) => plusOf(mailboxAddress(env), tag);
 const rcpt = list => (list || []).filter(Boolean).map(a => ({ emailAddress: { address: a } }));
 const fileAtt = a => ({ '@odata.type': '#microsoft.graph.fileAttachment', name: a.name, contentType: a.contentType || 'application/octet-stream', contentBytes: toB64(a.bytes) });
 
-function toB64(bytes) {
+/* base64: вграденото кодиране на Workers (под 1 ms на MB); ръчното (~15 ms на MB) надхвърля лимита от 10 ms процесорно време при по-голям PDF и заявката се прекъсва */
+export function toB64(bytes) {
+  if (typeof Uint8Array.prototype.toBase64 === 'function') return (bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toBase64();
   let s = '';
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
   return btoa(s);
 }
 export function fromB64(text) {
+  if (typeof Uint8Array.fromBase64 === 'function') { try { return Uint8Array.fromBase64(String(text || '').replace(/s+/g, '')); } catch (_) { /* нестандартен запис – ръчно */ } }
   const raw = atob(String(text || '')), out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
