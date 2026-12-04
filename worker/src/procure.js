@@ -16,7 +16,7 @@ const UA = 'ADM-ZDOI4You/1.0 (+https://adm.zdoi.eu)';
 const SCHEMA_VER = '3';
 const BGN = 1.95583;
 const PAGE = 50;
-const DIRECT_SQL = "(proc LIKE '%без предварително обявление%' OR proc LIKE 'Пряко%' OR proc LIKE '%без публикуване%')";
+const DIRECT_SQL = "(instr(proc, 'без предварително обявление') > 0 OR instr(proc, 'Пряко') = 1 OR instr(proc, 'без публикуване') > 0)";
 export const isDirect = p => /без предварително обявление|^Пряко|без публикуване/i.test(String(p || ''));
 
 const SCHEMA = [
@@ -293,9 +293,9 @@ const money = n => (Math.round(n * 100) / 100).toLocaleString('bg-BG', { minimum
 const LIST_COLS = 'id, unp, cno, cdate, subject, cpv, kind, proc, buyer_eik, buyer, sup_key, sup_eik, sup, grp, eur, value, cur, offers, eu, ann, ann_pct';
 const PROC_GROUPS = {
   open: "(proc IN ('Открита процедура', 'Публично състезание'))",
-  collect: "(proc LIKE 'Събиране на оферти%' OR proc LIKE 'Покана до определени лица%')",
+  collect: "(instr(proc, 'Събиране на оферти') = 1 OR instr(proc, 'Покана до определени лица') = 1)",
   direct: DIRECT_SQL,
-  other: `(NOT ${DIRECT_SQL} AND proc NOT IN ('Открита процедура', 'Публично състезание') AND proc NOT LIKE 'Събиране на оферти%' AND proc NOT LIKE 'Покана до определени лица%')`
+  other: `(NOT ${DIRECT_SQL} AND proc NOT IN ('Открита процедура', 'Публично състезание') AND NOT instr(proc, 'Събиране на оферти') = 1 AND NOT instr(proc, 'Покана до определени лица') = 1)`
 };
 /* думите от търсенето → заявка за пълнотекстовото търсене: всяка дума с „*“ (начало на дума) */
 export const ftsQuery = q => (String(q || '').match(/[\p{L}\p{N}]{2,}/gu) || []).slice(0, 8).map(w => '"' + w + '"*').join(' ');
@@ -408,7 +408,7 @@ export async function procTenders(d, ctx, app) {
   const db = await ensure(app), today = sofiaDay(Date.now());
   const where = ['deadline >= ?', 'cancelled = 0'], args = [today];
   const q = line(d.q, 100);
-  if (q) { where.push('(subject LIKE ? OR buyer LIKE ?)'); args.push('%' + q.slice(0, 40) + '%', '%' + q.slice(0, 40) + '%'); }
+  if (q) { where.push('(instr(subject, ?) > 0 OR instr(buyer, ?) > 0)'); args.push(q.slice(0, 80), q.slice(0, 80)); }
   if (/^\d{2}$/.test(String(d.cpv || ''))) { where.push('cpv LIKE ?'); args.push(d.cpv + '%'); }
   if (['Доставки', 'Услуги', 'Строителство'].includes(d.kind)) { where.push('kind = ?'); args.push(d.kind); }
   if (d.eu) where.push('eu = 1');
