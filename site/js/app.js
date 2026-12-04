@@ -58,6 +58,12 @@ function dueText(days) {
   return 'остават ' + days + (days === 1 ? ' ден' : ' дни');
 }
 const dueClass = days => (days === null || days === undefined ? '' : days < 0 ? 'due-bad' : days <= 3 ? 'due-warn' : 'due-ok');
+const shortCourt = t => String(t || '').replace('Административен съд – ', 'АС ');
+/* обжалвана преписка: делото вместо изтекъл срок */
+const appealedTag = x => h('span', { class: 'pill ok', title: x.courtRef || 'Отбелязано като обжалвано' }, 'обжалвано' + (x.courtRef ? ' · ' + shortCourt(x.courtRef) : ''));
+
+/* съдебните книжа са до съда; жалбата срещу акта на органа се подава чрез органа (чл. 152, ал. 1 АПК) */
+const courtTo = docs => { const x = docs.find(z => z.kind === 'Съдебен документ' && z.payload && z.payload.to); return x ? { court: x.payload.to, via: x.payload.via || '', caseRef: x.payload.caseRef || '', title: x.title || x.payload.docType || 'документ' } : null; };
 function statusPill(s) {
   const cls = { 'Нова': 'info', 'В обработка': 'info', 'Чака уточняване': 'warn', 'Чака трето лице': 'warn', 'Решение издадено': 'ok', 'Приключена': '' }[s] || '';
   return h('span', { class: 'pill ' + cls }, s || '—');
@@ -728,7 +734,7 @@ async function casesView(query) {
         table(['Рег. №', 'Регистрирана', 'Заявител', 'Описание', 'Статус', 'Отговорник', 'Срок'], rows.map(c => h('tr', { class: 'link', onclick: () => { location.hash = '#/case/' + encodeURIComponent(c.regNo); } },
           h('td', { class: 'mono' }, c.regNo, c.locked === 'Да' ? ' 🔒' : ''), h('td', null, fmtDate(c.regDate)), h('td', null, c.applicantName),
           h('td', { class: 'subject' }, c.subject), h('td', null, statusPill(c.status)), h('td', null, c.owner ? userName(c.owner) : h('span', { class: 'muted' }, '—')),
-          h('td', null, c.due ? h('span', { class: dueClass(c.daysLeft) }, fmtDate(c.due), h('br'), h('span', { class: 'small' }, dueText(c.daysLeft))) : (c.appealBy ? h('span', { class: 'small muted' }, 'обжалване до ' + fmtDate(c.appealBy)) : '—')))),
+          h('td', null, c.due ? h('span', { class: dueClass(c.daysLeft) }, fmtDate(c.due), h('br'), h('span', { class: 'small' }, dueText(c.daysLeft))) : (c.appealedNow ? appealedTag(c) : c.appealBy ? h('span', { class: 'small muted' }, 'обжалване до ' + fmtDate(c.appealBy)) : '—')))),
         'Няма преписки по тези условия.'));
     };
     [q, st, own, due].forEach(x => x.addEventListener('input', draw));
@@ -824,7 +830,7 @@ async function caseView(regNo) {
       c.silentBy ? h('p', { class: 'small muted' }, 'При липса на решение заявителят може да обжалва мълчаливия отказ до ' + fmtDate(c.silentBy) + ' (чл. 149, ал. 2 АПК).') : null]
       : h('p', { class: 'muted' }, 'Няма текущ срок за произнасяне.'),
     c.thirdInvolved ? h('div', { class: 'small' }, 'Трето лице: съгласие се иска до ', h('b', null, fmtDate(c.thirdBy)), c.thirdAsked ? ' (поискано ' + fmtDate(c.thirdAsked) + ')' : '', '; отговор до ', h('b', null, fmtDate(c.thirdReplyBy)), c.thirdGot ? ' (получен ' + fmtDate(c.thirdGot) + ')' : '') : null,
-    c.appealBy ? h('div', null, h('div', { class: 'small muted' }, 'Срок за обжалване на решението (чл. 149, ал. 1 АПК)'), h('b', { class: dueClass(c.appealDays) }, fmtDate(c.appealBy) + ' · ' + dueText(c.appealDays)))
+    c.appealBy ? h('div', null, h('div', { class: 'small muted' }, 'Срок за обжалване на решението (чл. 149, ал. 1 АПК)'), h('b', { class: dueClass(c.appealDays) }, fmtDate(c.appealBy) + ' · ' + (c.appealedNow ? 'обжалвано' + (c.courtRef ? ' – ' + shortCourt(c.courtRef) : '') : dueText(c.appealDays))))
       : (c.decisionDate ? h('p', { class: 'small muted' }, 'Въведете датата на връчване, за да се изчисли срокът за обжалване.') : null));
 
   const owner = ownerCard(c, 'case.assign', edit, reload);
@@ -2283,7 +2289,7 @@ async function requestsView(query) {
         table(['№', 'Задължен субект', 'Заявител', 'Предмет', 'Статус', 'Изх. №', 'Срок'], rows.map(r => h('tr', { class: 'link', onclick: () => { location.hash = '#/request/' + encodeURIComponent(r.regNo); } },
           h('td', { class: 'mono' }, r.regNo, r.locked === 'Да' ? ' 🔒' : ''), h('td', null, r.entityName), h('td', null, r.mode === 'Клиент' ? [r.applicantName, manyPersons() ? h('div', { class: 'small muted' }, 'чрез ' + personName(r.person)) : null] : h('span', { class: 'muted' }, personName(r.person))),
           h('td', { class: 'subject' }, r.title || '—'), h('td', null, reqPill(r.status)), h('td', { class: 'mono' }, r.outNo || '—'),
-          h('td', null, r.due ? h('span', { class: dueClass(r.daysLeft) }, (r.ours ? 'наше уточнение: ' : '') + fmtDate(r.due), h('br'), h('span', { class: 'small' }, dueText(r.daysLeft))) : r.appealBy ? h('span', { class: 'small ' + dueClass(r.appealDays) }, 'обжалване до ' + fmtDate(r.appealBy)) : '—'))),
+          h('td', null, r.appealedNow && !r.ours ? appealedTag(r) : r.due ? h('span', { class: dueClass(r.daysLeft) }, (r.ours ? 'наше уточнение: ' : '') + fmtDate(r.due), h('br'), h('span', { class: 'small' }, dueText(r.daysLeft))) : r.appealBy ? h('span', { class: 'small ' + dueClass(r.appealDays) }, 'обжалване до ' + fmtDate(r.appealBy)) : '—'))),
         'Няма заявления по тези условия.'));
     };
     [q, st, per, due].forEach(x => x.addEventListener('input', draw));
@@ -2446,10 +2452,12 @@ async function requestView(regNo) {
   }, { wide: true });
 
   const dueCard = h('section', { class: 'card stack' }, h('h2', null, 'Срокове'),
-    r.due ? h('div', null, h('div', { class: 'small muted' }, r.dueLabel), h('div', { class: 'bigdue ' + dueClass(r.daysLeft) }, fmtDate(r.due)), h('div', { class: dueClass(r.daysLeft) }, dueText(r.daysLeft)))
+    r.appealedNow && !r.ours ? h('div', null, h('div', { class: 'small muted' }, 'Обжалвано'), h('div', { class: 'bigdue due-ok' }, r.courtRef ? shortCourt(r.courtRef) : 'Пред съда'),
+      r.due ? h('div', { class: 'small muted' }, r.dueLabel + ': ' + fmtDate(r.due) + (r.due < todayIso() ? ' – изтекъл, актът е обжалван' : '')) : null)
+      : r.due ? h('div', null, h('div', { class: 'small muted' }, r.dueLabel), h('div', { class: 'bigdue ' + dueClass(r.daysLeft) }, fmtDate(r.due)), h('div', { class: dueClass(r.daysLeft) }, dueText(r.daysLeft)))
       : h('p', { class: 'muted' }, r.status === 'Чернова' ? 'Сроковете започват след изпращането.' : 'Няма текущ срок.'),
-    r.silentBy && r.daysLeft !== null && r.daysLeft < 0 ? h('div', null, h('div', { class: 'small muted' }, 'Обжалване на мълчалив отказ (едномесечен срок, чл. 149, ал. 2 АПК)'), h('b', { class: dueClass(r.silentDays) }, fmtDate(r.silentBy) + ' · ' + dueText(r.silentDays))) : null,
-    r.appealBy ? h('div', null, h('div', { class: 'small muted' }, 'Обжалване на решението (14 дни, чл. 149, ал. 1 АПК)'), h('b', { class: dueClass(r.appealDays) }, fmtDate(r.appealBy) + ' · ' + dueText(r.appealDays))) : null,
+    r.silentBy && ((r.daysLeft !== null && r.daysLeft < 0) || (r.appealedNow && !r.ours && r.due && r.due < todayIso())) ? h('div', null, h('div', { class: 'small muted' }, 'Обжалване на мълчалив отказ (едномесечен срок, чл. 149, ал. 2 АПК)'), h('b', { class: dueClass(r.silentDays) }, fmtDate(r.silentBy) + ' · ' + (r.appealedNow ? 'обжалван' : dueText(r.silentDays)))) : null,
+    r.appealBy ? h('div', null, h('div', { class: 'small muted' }, 'Обжалване на решението (14 дни, чл. 149, ал. 1 АПК)'), h('b', { class: dueClass(r.appealDays) }, fmtDate(r.appealBy) + ' · ' + (r.appealedNow ? 'обжалвано' : dueText(r.appealDays)))) : null,
     h('div', { class: 'reply-box' }, h('div', { class: 'small muted' }, 'Адрес за отговор'), h('b', { class: 'wrap-any' }, d.replyTo),
       h('div', { class: 'actions mt-8' },
         h('button', { class: 'btn sm', title: 'Копирай адреса', onclick: async () => { try { await navigator.clipboard.writeText(d.replyTo); toast('Копирано.'); } catch (_) { toast('Копирането не е разрешено.'); } } }, 'Копирай'),
@@ -2751,11 +2759,14 @@ async function kepSign(d, x) {
 const SSEV_URL = 'https://edelivery.egov.bg/';
 
 function ssevDialog(d, x) {
-  const r = d.request, ent = r.entity || {}, sig = x.payload._sig, org = d.person || boot.org;
-  const subject = '[' + r.regNo + '] ' + x.kind + ' изх. № ' + x.outNo + (r.title ? ' – ' + r.title : '');
-  const text = 'Уважаеми господин/госпожо,\n\nПриложено подаваме ' + x.kind.toLowerCase() + ' изх. № ' + x.outNo +
+  const r = d.request, sig = x.payload._sig, org = d.person || boot.org, ct = courtTo([x]);
+  // документ за съда: получател в ССЕВ е органът, чрез който се подава жалбата, иначе – съдът
+  const ent = ct ? (ct.via ? (ct.via === (r.entity || {}).name ? r.entity : { name: ct.via }) : { name: ct.court }) : (r.entity || {});
+  const what = ct ? ct.title.toLowerCase() + ' изх. № ' + x.outNo + ' до ' + ct.court + (ct.caseRef ? ' ' + ct.caseRef : '') : x.kind.toLowerCase() + ' изх. № ' + x.outNo;
+  const subject = '[' + r.regNo + '] ' + (ct ? ct.title + ' до ' + shortCourt(ct.court) : x.kind) + ' изх. № ' + x.outNo + (r.title ? ' – ' + r.title : '');
+  const text = 'Уважаеми господин/госпожо,\n\n' + (ct && ct.via ? 'На основание чл. 152, ал. 1 АПК подаваме чрез Вас ' : 'Приложено подаваме ') + what +
     (r.mode === 'Клиент' ? ' от името на ' + (r.applicant.name || '') + ' чрез ' + org.name + ' като пълномощник' : '') + '.\n\n' +
-    'Молим отговорите и решенията по преписката да бъдат изпращани чрез ССЕВ до профила на ' + org.name + ' или на имейл ' + d.replyTo + '.\n\n' +
+    (ct && ct.via ? 'Молим да я изпратите на съда заедно с цялата административна преписка в срока по чл. 152, ал. 2 АПК.\n\n' : ct ? '' : 'Молим отговорите и решенията по преписката да бъдат изпращани чрез ССЕВ до профила на ' + org.name + ' или на имейл ' + d.replyTo + '.\n\n') +
     'С уважение,\n' + (org.rep ? org.rep + '\n' : '') + org.name;
   const copy = (val, label) => h('button', { type: 'button', class: 'btn sm', onclick: async () => {
     try { await navigator.clipboard.writeText(val); toast(label + ' е копиран.'); } catch (_) { toast('Копирането не е разрешено – маркирайте текста ръчно.'); }
@@ -2767,7 +2778,7 @@ function ssevDialog(d, x) {
       h('div', { class: 'actions mt-8' }, h('button', { type: 'button', class: 'btn sm primary', onclick: async () => { try { const f = await api('doc.download', { outNo: x.outNo }); downloadB64(pdfName, f.data, 'application/pdf'); } catch (e) { toast(e.message); } } }, 'Свали ' + pdfName),
         !sig ? h('button', { type: 'button', class: 'btn sm', onclick: () => { dlg.close(); kepSign(d, x); } }, '✍ Първо подпиши с КЕП') : null)),
     h('li', null, h('b', null, 'Влезте в ССЕВ с КЕП и изберете профила на ' + org.name), h('div', { class: 'actions mt-8' }, h('a', { class: 'btn sm', href: SSEV_URL, target: '_blank', rel: 'noopener' }, 'Отвори edelivery.egov.bg'))),
-    h('li', null, h('b', null, 'Ново съобщение до получателя'), h('br'), h('span', null, ent.name || '—'), idText ? [h('br'), h('span', { class: 'mono small' }, idText), ' ', copy(ent.eik, 'Номерът')] : h('span', { class: 'small muted' }, ' (без ЕИК/БУЛСТАТ в преписката – потърсете по наименование)')),
+    h('li', null, h('b', null, 'Ново съобщение до получателя'), h('br'), ct ? h('span', { class: 'small muted' }, 'Документът е адресиран до ' + ct.court + (ct.via ? '; подава се чрез органа (чл. 152, ал. 1 АПК) – получател в ССЕВ:' : '; получател в ССЕВ:')) : null, ct ? h('br') : null, h('span', null, ent.name || '—'), idText ? [h('br'), h('span', { class: 'mono small' }, idText), ' ', copy(ent.eik, 'Номерът')] : h('span', { class: 'small muted' }, ' (без ЕИК/БУЛСТАТ в преписката – потърсете по наименование)')),
     h('li', null, h('b', null, 'Тема и текст'), h('div', { class: 'pre small ssev-box' }, subject), h('div', { class: 'actions mt-8' }, copy(subject, 'Темата')),
       h('div', { class: 'pre small ssev-box' }, text), h('div', { class: 'actions mt-8' }, copy(text, 'Текстът'))),
     h('li', null, h('b', null, 'Прикачете свалeния PDF и изпратете')));
@@ -2780,7 +2791,7 @@ function ssevDialog(d, x) {
     h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Затвори'), h('button', { type: 'submit', class: 'btn primary' }, 'Отбележи като подадено')));
   const dlg = dialog('Подаване през ССЕВ – ' + x.kind + ' ' + x.outNo, form, { wide: true });
   onSubmit(form, async v => {
-    await api('mail.record', { regNo: r.regNo, direction: 'Изходяща', channel: 'Сигурно електронно връчване', date: v.date, ref: v.ref, party: ent.name + (idText ? ', ' + idText : ''),
+    await api('mail.record', { regNo: r.regNo, direction: 'Изходяща', channel: 'Сигурно електронно връчване', date: v.date, ref: v.ref, party: ct ? ct.court + (ct.via ? ' (чрез ' + ent.name + (idText ? ', ' + idText : '') + ')' : '') : ent.name + (idText ? ', ' + idText : ''),
       subject, note: 'Подадено от профила на ' + org.name + ' в ССЕВ.', docs: [x.outNo] });
     dlg.close();
     toast('Подаването през ССЕВ е отбелязано.');
@@ -2897,13 +2908,17 @@ function btoaBytes(u8) {
 function composeDialog(d, { docs = [], reply = null } = {}) {
   const r = d.request;
   const withFile = d.docs.filter(x => x.fileId);
-  const kinds = withFile.filter(x => docs.includes(x.outNo)).map(x => x.kind + ' изх. № ' + x.outNo);
-  const fromAddr = reply ? (/[^\s(]+@[^\s)]+/.exec(reply.from) || [''])[0] : (r.entity.email || '');
+  const ct = reply ? null : courtTo(withFile.filter(x => docs.includes(x.outNo)));
+  const kinds = withFile.filter(x => docs.includes(x.outNo)).map(x => (x.kind === 'Съдебен документ' ? (x.title || x.kind) + ' до ' + ((x.payload && x.payload.to) || 'съда') : x.kind) + ' изх. № ' + x.outNo);
+  // документ за съда: до органа, ако жалбата се подава чрез него (чл. 152 АПК), иначе – адресът на съда се въвежда
+  const fromAddr = reply ? (/[^\s(]+@[^\s)]+/.exec(reply.from) || [''])[0] : ct && !ct.via ? '' : (r.entity.email || '');
   const subject = reply ? (/^re:/i.test(reply.subject) ? reply.subject : 'RE: ' + reply.subject) + (reply.subject.includes(r.regNo) ? '' : ' [' + r.regNo + ']')
     : `[${r.regNo}] ${kinds.length ? kinds.join(', ') : 'Кореспонденция'}${r.title ? ' – ' + r.title : ''}`;
   const org = d.person || boot.org;
   const sign = `\n\nС уважение,\n${org.rep ? org.rep + '\n' : ''}${org.brand ? org.brand + ' · ' : ''}${org.name}${org.web ? '\n' + org.web : ''}`;
   const text = reply ? `Уважаеми господин/госпожо,\n\n` + sign
+    : ct && ct.via ? `Уважаеми господин/госпожо,\n\nНа основание чл. 152, ал. 1 АПК подаваме чрез Вас ${kinds.join(' и ')}${r.mode === 'Клиент' ? ' от името на ' + r.applicant.name : ''}.\n\nМолим да я изпратите на съда заедно с цялата административна преписка в срока по чл. 152, ал. 2 АПК.` + sign
+    : ct ? `Уважаеми господа,\n\nПриложено подаваме ${kinds.join(' и ')}${ct.caseRef ? ' ' + ct.caseRef : ''}${r.mode === 'Клиент' ? ' от името на ' + r.applicant.name : ''}.` + sign
     : kinds.length ? `Уважаеми господин/госпожо,\n\nПриложено изпращаме ${kinds.join(' и ')}${r.mode === 'Клиент' ? ' от името на ' + r.applicant.name : ''}.\n\nМолим отговорите и решенията по преписката да бъдат изпращани на ${d.replyTo}.` + sign
       : `Уважаеми господин/госпожо,\n\n` + sign;
   const docBoxes = withFile.length ? h('div', { class: 'field full' }, h('span', null, 'Прикачи документи (PDF)'),
@@ -2932,7 +2947,7 @@ function composeDialog(d, { docs = [], reply = null } = {}) {
   whenSel.addEventListener('change', syncWhen); atIn.addEventListener('input', syncWhen);
   let dlgEl = null;
   dlgEl = formDialog(reply ? 'Отговор' : 'Писмо по ' + r.regNo, [
-    { k: 'to', label: 'До', req: true, max: 600, full: true, hint: 'Няколко адреса се разделят със запетая.' },
+    { k: 'to', label: 'До', req: true, max: 600, full: true, hint: ct ? (ct.via ? 'Жалбата е до ' + ct.court + ' и се подава чрез органа (чл. 152, ал. 1 АПК) – на неговия адрес.' : 'Документът е до ' + ct.court + ' – въведете имейла на съда (деловодството).') : 'Няколко адреса се разделят със запетая.' },
     { k: 'cc', label: 'Копие', max: 600, full: true },
     { k: 'subject', label: 'Тема', req: true, max: 250, full: true },
     { k: 'text', label: 'Текст', type: 'textarea', rows: 12, req: true, max: 30000, full: true }
@@ -2991,7 +3006,7 @@ function recordDialog(d, direction, docs) {
       chSel, field({ k: 'date', label: out ? 'Дата на изпращане / подаване' : 'Дата на получаване', type: 'date', req: true, maxValue: todayIso() }, todayIso()),
       postSel, refField, regNo, regDate,
       field({ k: 'party', label: out ? 'Адресат' : 'Подател', max: 400, full: true, hint: out ? 'Наименование и адрес, ако е по пощата.' : '' },
-        out ? [ent.name, ent.address].filter(Boolean).join(', ') : ent.name || ''),
+        out ? (courtTo(d.docs.filter(x => docs.includes(x.outNo))) ? (c => c.court + (c.via ? ' (чрез ' + c.via + ')' : ''))(courtTo(d.docs.filter(x => docs.includes(x.outNo)))) : [ent.name, ent.address].filter(Boolean).join(', ')) : ent.name || ''),
       field({ k: 'subject', label: 'Относно', max: 250, full: true, req: !out, hint: out ? 'Ако е празно – видът и Изх. № на избраните документи.' : 'Напр. „Решение № 12 от 10.11.2026 г.“ или „Искане за уточняване“.' }),
       field({ k: 'note', label: 'Бележка', type: 'textarea', rows: 2, max: 8000, full: true }),
       docBoxes,
@@ -3288,11 +3303,11 @@ async function registerView(code) {
   const body = h('div');
   const draw = () => {
     const t = q.value.trim().toLowerCase();
-    const rows = d.docs.filter(x => !t || [x.outNo, x.regNo, x.entityName, x.title, x.kind].join(' ').toLowerCase().includes(t));
+    const rows = d.docs.filter(x => !t || [x.outNo, x.regNo, x.entityName, x.to, x.title, x.kind].join(' ').toLowerCase().includes(t));
     body.replaceChildren(h('p', { class: 'small muted' }, 'Документи: ' + rows.length + ' · преписки: ' + d.requests),
-      table(['Изх. №', 'Дата', 'Вид', 'Заглавие', 'Преписка', 'Задължен субект', 'Изпратен'], rows.map(x => h('tr', { class: 'link', onclick: () => { location.hash = '#/request/' + encodeURIComponent(x.regNo); } },
+      table(['Изх. №', 'Дата', 'Вид', 'Заглавие', 'Преписка', 'Адресат', 'Изпратен'], rows.map(x => h('tr', { class: 'link', onclick: () => { location.hash = '#/request/' + encodeURIComponent(x.regNo); } },
         h('td', { class: 'mono' }, x.outNo), h('td', null, fmtDate(x.date)), h('td', null, x.kind, x.signed ? h('span', { class: 'pill ok ml-4' }, 'КЕП') : null), h('td', { class: 'subject' }, x.title || '—'),
-        h('td', { class: 'mono' }, x.regNo), h('td', null, x.entityName || '—'),
+        h('td', { class: 'mono' }, x.regNo), h('td', null, x.to || x.entityName || '—'),
         h('td', { class: 'small' }, x.sentAt ? whenOf(x.sentAt) + (x.sentHow ? ' · ' + x.sentHow : '') : h('span', { class: 'pill' }, 'неизпратен')))), 'Няма документи в регистъра.'));
   };
   q.addEventListener('input', draw);

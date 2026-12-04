@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready } from './helpers.js';
-import { withReqDue, pollMail, tagOf } from '../worker/src/requests.js';
+import { withReqDue, pollMail, tagOf, recipientOf } from '../worker/src/requests.js';
 import { makeApp } from '../worker/src/core.js';
 
 const PDF = Buffer.from('%PDF-1.4\n' + 'x'.repeat(200) + '\n%%EOF').toString('base64');
@@ -116,6 +116,24 @@ test('срокове от страната на заявителя', () => {
   const refused = withReqDue({ status: 'Отказ', sentAt: '2026-11-02', outcome: 'Отказ', servedAt: '2026-11-20' }, '2026-11-21');
   assert.equal(refused.appealBy, '2026-12-04');
   assert.equal(refused.due, '');
+  // с дело в съда: сроковете не са „изтекли“, а обжалвани
+  const courts = new Map([['П-2026-0004', 'Административен съд – София-град № 123/2026']]);
+  const silent = withReqDue({ regNo: 'П-2026-0004', status: 'Изпратено', sentAt: '2026-11-02', entityRegDate: '2026-11-03' }, '2026-12-01', courts);
+  assert.equal(silent.appealedNow, true);
+  assert.equal(silent.daysLeft, null);
+  assert.equal(silent.silentDays, null);
+  assert.match(silent.courtRef, /123\/2026/);
+  const marked = withReqDue({ regNo: 'П-2026-0009', status: 'Отказ', outcome: 'Отказ', servedAt: '2026-11-20', appealed: 'Да' }, '2026-12-20');
+  assert.equal(marked.appealedNow, true);
+  assert.equal(marked.appealDays, null);
+  assert.equal(withReqDue({ regNo: 'П-2026-0004', status: 'Изпратено', sentAt: '2026-11-02' }, '2026-12-01').appealedNow, false);
+});
+
+test('изходящ регистър: съдебният документ е до съда', () => {
+  const r = { entityName: 'Община Х' };
+  assert.equal(recipientOf({ kind: 'Писмо' }, r), 'Община Х');
+  assert.equal(recipientOf({ kind: 'Съдебен документ', payload: JSON.stringify({ to: 'Административен съд – Варна', via: 'Община Х' }) }, r), 'Административен съд – Варна (чрез Община Х)');
+  assert.equal(recipientOf({ kind: 'Съдебен документ', payload: JSON.stringify({ to: 'Върховен административен съд' }) }, r), 'Върховен административен съд');
 });
 
 test('системни процеси: само администратор, профил на Сдружението', async () => {

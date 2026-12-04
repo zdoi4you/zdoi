@@ -12,7 +12,7 @@ import { usersBrief, assignCheck } from './users.js';
 import { reqLists, reqDashboard, orgProfile, REG_BASIS, reqScope, withReqDue, SCHEDULED } from './requests.js';
 import { personsFor, codeOf, defaultPersonOf, DEFAULT_CODE, addresseePersons, setAddresseePersons, addresseeScope } from './persons.js';
 import { mailboxAddress } from './mailbox.js';
-import { courtLists, courtView, courtDeadlines, detailsOf, visibleCourts, courtTitle } from './courts.js';
+import { courtLists, courtView, courtDeadlines, detailsOf, visibleCourts, courtTitle, courtsByReg } from './courts.js';
 export { COURT_KIND, COURT_INSTANCE, COURT_STATUS, COURTS, courtList, courtSave, courtDelete } from './courts.js';
 
 export const CASE_STATUS = ['Нова', 'В обработка', 'Чака уточняване', 'Чака трето лице', 'Решение издадено', 'Приключена'];
@@ -29,7 +29,15 @@ const APPEAL_DAYS = 14;
 
 /* ---------- срокове: изчисляват се само тук ---------- */
 
-export function withDue(c, today) {
+export function withDue(c, today, courts) {
+  const done = o => {
+    // обжалвано: срокът за обжалване вече не тече
+    const court = courts && courts.get(c.regNo);
+    o.appealedNow = !!(court || c.appealed === 'Да');
+    o.courtRef = court || '';
+    if (o.appealedNow) o.appealDays = null;
+    return o;
+  };
   const o = view(c);
   o.due = ''; o.dueLabel = ''; o.daysLeft = null;
   o.thirdInvolved = false; o.thirdBy = ''; o.thirdByDays = null; o.thirdReplyBy = ''; o.thirdReplyDays = null;
@@ -40,7 +48,7 @@ export function withDue(c, today) {
     o.appealBy = term(c.served, APPEAL_DAYS);
     o.appealDays = left(o.appealBy);
   }
-  if (!CASE_OPEN.includes(c.status) || !c.regDate) return o;
+  if (!CASE_OPEN.includes(c.status) || !c.regDate) return done(o);
   const ext30 = Number(c.ext30) || 0, ext31 = Number(c.ext31) || 0, base = c.clarifyGot || c.regDate;
   if (c.clarifyAsked && !c.clarifyGot) {
     o.due = term(c.clarifyAsked, 30);
@@ -58,7 +66,7 @@ export function withDue(c, today) {
   o.thirdReplyBy = term(base, 14 + ext30 + (ext31 || 14));
   o.thirdReplyDays = c.thirdGot ? null : left(o.thirdReplyBy);
   o.thirdInvolved = !!(ext31 || c.thirdAsked || c.thirdGot || c.status === 'Чака трето лице');
-  return o;
+  return done(o);
 }
 
 /* входящият регистър се вижда с право „Вижда входящия регистър“; без „всички преписки“ – само възложените и въведените от потребителя */
@@ -106,7 +114,7 @@ export async function caseGet(d, ctx, app) {
   const c = await findCase(app, d.regNo, ctx);
   const [events, courts] = await Promise.all([app.store.list('events', { regNo: c.regNo }), app.store.list('courts')]);
   return {
-    case: withDue(c, todayIso()),
+    case: withDue(c, todayIso(), courtsByReg(courts.filter(x => x.regNo === c.regNo))),
     events: events.map(view).reverse(),
     courts: courts.filter(x => x.regNo === c.regNo).map(x => courtView(x))
   };
@@ -293,20 +301,22 @@ export async function calendar(d, ctx, app) {
     if (!/^\d{4}-\d{2}-\d{2}/.test(at || '')) return;
     events.push({ date: at.slice(0, 10), time: at.length > 10 ? at.slice(11, 16) : '', kind, ref, text: text || '', href, cls: cls || '' });
   };
-  const reqs = (await app.store.list('requests')).filter(r => see(r) && (!only || codeOf(r) === only)).map(r => withReqDue(r, today));
+  const allCourts = await app.store.list('courts'), byReg = courtsByReg(allCourts);
+  const reqs = (await app.store.list('requests')).filter(r => see(r) && (!only || codeOf(r) === only)).map(r => withReqDue(r, today, byReg));
   const reqHref = no => '#/request/' + encodeURIComponent(no);
   reqs.forEach(r => {
-    if (r.due) add(r.due, r.ours ? 'Наш срок' : 'Срок за отговор от субекта', r.regNo, r.entityName, reqHref(r.regNo), r.daysLeft < 0 ? 'bad' : 'warn');
+    // обжалваните: сроковете за отговор и обжалване вече не текат
+    if (r.due && (r.ours || !r.appealedNow)) add(r.due, r.ours ? 'Наш срок' : 'Срок за отговор от субекта', r.regNo, r.entityName, reqHref(r.regNo), r.daysLeft < 0 ? 'bad' : 'warn');
     if (r.silentBy && r.daysLeft !== null && r.daysLeft < 0) add(r.silentBy, 'Обжалване на мълчалив отказ', r.regNo, r.entityName, reqHref(r.regNo), 'bad');
-    if (r.appealBy) add(r.appealBy, 'Обжалване на решението', r.regNo, r.entityName, reqHref(r.regNo), 'bad');
+    if (r.appealBy && !r.appealedNow) add(r.appealBy, 'Обжалване на решението', r.regNo, r.entityName, reqHref(r.regNo), 'bad');
   });
   const visible = new Set(reqs.map(r => r.regNo));
   if (ctx.perms.inReg && (!only || only === DEFAULT_CODE)) {
-    (await app.store.list('cases')).filter(c => canSee(c, ctx)).map(c => withDue(c, today)).forEach(c => {
+    (await app.store.list('cases')).filter(c => canSee(c, ctx)).map(c => withDue(c, today, byReg)).forEach(c => {
       visible.add(c.regNo);
       const href = '#/case/' + encodeURIComponent(c.regNo);
       if (c.due && CASE_OPEN.includes(c.status)) add(c.due, c.dueLabel || 'Срок за решение', c.regNo, c.applicantName, href, c.daysLeft < 0 ? 'bad' : 'warn');
-      if (c.appealBy) add(c.appealBy, 'Срок за обжалване (входящо)', c.regNo, c.applicantName, href, '');
+      if (c.appealBy && !c.appealedNow) add(c.appealBy, 'Срок за обжалване (входящо)', c.regNo, c.applicantName, href, '');
     });
   }
   // делата: заседанията, сроковете по актовете, поставените от съда срокове и дължимите такси

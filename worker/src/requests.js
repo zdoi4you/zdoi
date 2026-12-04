@@ -12,7 +12,7 @@ import { validateFile, summaryOf } from './validate.js';
 import { SCHEMA } from './schema.js';
 import { notifyOf } from './auth.js';
 import { usersBrief, assignCheck } from './users.js';
-import { courtView } from './courts.js';
+import { courtView, courtsByReg } from './courts.js';
 import { getMailbox, plusOf, mailboxAddress, fromB64 } from './mailbox.js';
 import { REG_BASIS, allPersons, personOf, codeOf, orgProfile, boxOf, regNoFor, outNoFor, tagFor, allowedCodes, saveDefaultProfile, savePersonProfile } from './persons.js';
 
@@ -42,7 +42,19 @@ export const tagOf = regNo => 'p' + String(regNo).replace(/^П-/, '').toLowerCas
 
 /* ---------- срокове от страната на заявителя ---------- */
 
-export function withReqDue(r, today) {
+/*
+ * Обжалвано (дело в съда или отметка „Обжалвано“): сроковете за отговор и за обжалване вече не текат –
+ * не се показват като изтекли, а като обжалвани. courts: № на преписката → делото.
+ */
+function appealedState(o, appealed, court) {
+  o.appealedNow = !!(court || appealed === 'Да');
+  o.courtRef = court || '';
+  if (o.appealedNow) { o.appealDays = null; o.silentDays = null; if (!o.ours) o.daysLeft = null; }
+  return o;
+}
+
+export function withReqDue(r, today, courts) {
+  const done = o => appealedState(o, r.appealed, courts && courts.get(r.regNo));
   const o = view(r);
   ['applicant', 'entity', 'points', 'access'].forEach(k => { try { o[k] = JSON.parse(r[k] || (k === 'points' || k === 'access' ? '[]' : '{}')); } catch (_) { o[k] = k === 'points' || k === 'access' ? [] : {}; } });
   o.due = ''; o.dueLabel = ''; o.daysLeft = null; o.ours = false; o.silentBy = ''; o.silentDays = null; o.appealBy = ''; o.appealDays = null;
@@ -51,7 +63,7 @@ export function withReqDue(r, today) {
     o.appealBy = term(r.servedAt, 14);
     o.appealDays = left(o.appealBy);
   }
-  if (!r.sentAt || !(REQ_WAITING.includes(r.status) || r.status === 'Мълчалив отказ')) return o;
+  if (!r.sentAt || !(REQ_WAITING.includes(r.status) || r.status === 'Мълчалив отказ')) return done(o);
   const ext30 = Number(r.ext30) || 0, ext31 = Number(r.ext31) || 0;
   if (r.clarifyAskedAt && !r.clarifySentAt) {
     o.due = term(r.clarifyAskedAt, 30);
@@ -66,7 +78,7 @@ export function withReqDue(r, today) {
     o.silentDays = left(o.silentBy);
   }
   o.daysLeft = left(o.due);
-  return o;
+  return done(o);
 }
 
 /*
@@ -121,8 +133,10 @@ function reqFields(d, person) {
 
 export async function reqList(d, ctx, app) {
   const today = todayIso(), see = await reqScope(app, ctx), only = line(d.person, 10);
-  const rows = (await app.store.list('requests')).filter(r => see(r) && (!only || codeOf(r) === only)).map(r => {
-    const o = withReqDue(r, today);
+  const [all, courts] = await Promise.all([app.store.list('requests'), app.store.list('courts')]);
+  const byReg = courtsByReg(courts);
+  const rows = all.filter(r => see(r) && (!only || codeOf(r) === only)).map(r => {
+    const o = withReqDue(r, today, byReg);
     o.person = codeOf(r);
     delete o.motives; delete o.appealNote; delete o.notes;
     o.pointsCount = o.points.length; delete o.points;
@@ -138,7 +152,7 @@ export async function reqGet(d, ctx, app) {
   ]);
   const person = await personOf(app, codeOf(r)), box = boxOf(app, person);
   return {
-    request: Object.assign(withReqDue(r, todayIso()), { person: person.code }), person,
+    request: Object.assign(withReqDue(r, todayIso(), courtsByReg(courts.filter(x => x.regNo === r.regNo))), { person: person.code }), person,
     replyTo: plusOf(box, r.tag || tagOf(r.regNo)), mailbox: box,
     docs: docs.map(x => Object.assign(view(x), { payload: safeJson(x.payload) })).sort(byDesc('at')),
     mail: mails.map(mailView).sort(byDesc('at')), events: events.map(view).reverse(),
@@ -813,11 +827,13 @@ export async function systemPoll(d, ctx, app) {
 
 export async function reqDashboard(app, ctx, only) {
   const today = todayIso(), see = await reqScope(app, ctx);
-  const rows = (await app.store.list('requests')).filter(r => see(r) && (!only || codeOf(r) === only)).map(r => withReqDue(r, today));
-  const brief = r => ({ regNo: r.regNo, entityName: r.entityName, status: r.status, due: r.due, dueLabel: r.dueLabel, daysLeft: r.daysLeft, ours: r.ours, silentBy: r.silentBy, silentDays: r.silentDays, appealBy: r.appealBy, appealDays: r.appealDays });
+  const [all, courts] = await Promise.all([app.store.list('requests'), app.store.list('courts')]);
+  const byReg = courtsByReg(courts);
+  const rows = all.filter(r => see(r) && (!only || codeOf(r) === only)).map(r => withReqDue(r, today, byReg));
+  const brief = r => ({ regNo: r.regNo, entityName: r.entityName, status: r.status, due: r.due, dueLabel: r.dueLabel, daysLeft: r.daysLeft, ours: r.ours, silentBy: r.silentBy, silentDays: r.silentDays, appealBy: r.appealBy, appealDays: r.appealDays, appealedNow: r.appealedNow, courtRef: r.courtRef });
   return {
     reqTotal: rows.length, reqDrafts: rows.filter(r => r.status === 'Чернова').length,
-    reqWaiting: rows.filter(r => r.due).map(brief).sort((a, b) => a.due.localeCompare(b.due)),
+    reqWaiting: rows.filter(r => r.due && (r.ours || !r.appealedNow)).map(brief).sort((a, b) => a.due.localeCompare(b.due)),
     reqSilent: rows.filter(r => r.due && !r.ours && r.daysLeft < 0 && r.silentDays >= 0).map(brief),
     reqAppeals: rows.filter(r => r.appealDays !== null && r.appealDays >= 0).map(brief),
     unassignedMail: ctx.perms.mailbox ? (await unassigned(app, await personBoxes(app, ctx, only))).length : 0
@@ -825,6 +841,14 @@ export async function reqDashboard(app, ctx, only) {
 }
 
 /* ---------- изходящ регистър на лицето: всички документи с Изх. № ---------- */
+
+/* адресатът на документа: съдебните книжа са до съда (жалбата по чл. 152, ал. 1 АПК – чрез органа), останалите – до субекта */
+export function recipientOf(x, r) {
+  if (x.kind !== 'Съдебен документ') return r.entityName || '';
+  let p = {};
+  try { p = JSON.parse(x.payload || '{}'); } catch (_) { /* празно */ }
+  return p.to ? p.to + (p.via ? ' (чрез ' + p.via + ')' : '') : r.entityName || '';
+}
 
 export async function registerList(d, ctx, app) {
   const codes = await allowedCodes(app, ctx);
@@ -834,7 +858,7 @@ export async function registerList(d, ctx, app) {
   const reqs = new Map((await app.store.list('requests')).filter(r => codeOf(r) === code && see(r)).map(r => [r.regNo, r]));
   const docs = (await app.store.list('docs')).filter(x => reqs.has(x.regNo)).map(x => {
     const r = reqs.get(x.regNo);
-    return { outNo: x.outNo, date: x.date, kind: x.kind, title: x.title, regNo: x.regNo, entityName: r.entityName, sentAt: x.sentAt, sentHow: x.sentHow, sentTo: x.sentTo, signed: /"_sig"\s*:/.test(x.payload || ''), by: x.by };
+    return { outNo: x.outNo, date: x.date, kind: x.kind, title: x.title, regNo: x.regNo, entityName: r.entityName, to: recipientOf(x, r), sentAt: x.sentAt, sentHow: x.sentHow, sentTo: x.sentTo, signed: /"_sig"\s*:/.test(x.payload || ''), by: x.by };
   }).sort((a, b) => String(b.outNo).localeCompare(String(a.outNo)));
   return { person: await personOf(app, code), docs, requests: reqs.size };
 }

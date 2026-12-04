@@ -164,6 +164,9 @@ export function feeTotals(det) {
 
 export const courtTitle = x => x.court + ' № ' + x.caseNo + '/' + x.year;
 
+/* обжалваните преписки: № на преписката → делото (първото въведено) */
+export const courtsByReg = rows => { const m = new Map(); (rows || []).forEach(x => { if (x.regNo && !m.has(x.regNo)) m.set(x.regNo, courtTitle(x)); }); return m; };
+
 /* за списъците и преписките: без суровия JSON, с най-важното от подробностите */
 export function courtView(x, today = todayIso()) {
   const o = view(x), det = detailsOf(x);
@@ -328,8 +331,9 @@ export async function courtSave(d, ctx, app) {
   await courtEvent(app, rec, ctx.username, 'Създаване', 'Ново дело: ' + title);
   if (v.regNo) {
     await reqEvent(app, v.regNo, ctx.username, 'Ново дело: ' + title);
-    const c = (await app.store.list('cases', { regNo: v.regNo }))[0];
-    if (c && c.appealed !== 'Да' && c.locked !== 'Да') await app.store.patch('cases', c._id, { appealed: 'Да', updatedAt: stamp() });
+    // преписката става „обжалвана“: сроковете по нея не се показват като изтекли
+    const req = /^П-/.test(v.regNo), c = (await app.store.list(req ? 'requests' : 'cases', { regNo: v.regNo }))[0];
+    if (c && c.appealed !== 'Да') await app.store.patch(req ? 'requests' : 'cases', c._id, { appealed: 'Да', updatedAt: stamp() });
   }
   await audit(app, ctx.username, 'Ново дело', title, '');
   if (det.owner !== ctx.username) await notifyCourt(app, rec, det, 'Определени сте за отговорник по делото.');
