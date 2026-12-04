@@ -3,6 +3,7 @@
 import { CFG, envCfg } from './config.js';
 import { stamp, str, line, fail } from './util.js';
 import { sendMail, msConfig } from './graph.js';
+import { mailHtml } from './mailhtml.js';
 import { sha256 } from './crypto.js';
 
 /* app: { env, cfg, store, kv, ip, agent, mailer, outbox } */
@@ -27,13 +28,14 @@ export const cleanIp = v => { const t = str(v, 45); return /^[0-9a-fA-F:.]{3,45}
 export async function mail(app, to, subject, body) {
   const title = line(subject, 200);
   const text = body + '\n\n--\n' + CFG.MAINTAINER + '\nПоддръжка: ' + app.cfg.support;
-  if (app.mailer) { await app.mailer(to, title, text); return true; }
+  const html = mailHtml({ subject: title, body, appUrl: app.cfg.appUrl, appName: app.cfg.appName, footer: CFG.MAINTAINER, support: app.cfg.support });
+  if (app.mailer) { await app.mailer(to, title, text, html); return true; }
   if (!msConfig(app.env) || !app.env.MAIL_SENDER) {
     console.log('mail (не е настроена поща) до ' + to + ': ' + title);
     return false;
   }
   try {
-    await sendMail(app.env, to, title, text, app.cfg.support);
+    await sendMail(app.env, to, title, text, app.cfg.support, html);
     return true;
   } catch (e) {
     console.error('mail: ' + e.message);

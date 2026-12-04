@@ -89,12 +89,12 @@ export async function graphBytes(env, method, path, bytes, contentType) {
 }
 
 /* писмата не се пазят в „Изпратени“, защото съдържат еднократни връзки и кодове */
-export async function sendMail(env, to, subject, text, replyTo) {
+export async function sendMail(env, to, subject, text, replyTo, html) {
   const sender = env.MAIL_SENDER;
   if (!sender) throw new Error('Липсва MAIL_SENDER.');
   await graph(env, 'POST', '/users/' + encodeURIComponent(sender) + '/sendMail', {
     message: {
-      subject, body: { contentType: 'Text', content: text },
+      subject, body: html ? { contentType: 'HTML', content: html } : { contentType: 'Text', content: text },
       toRecipients: [{ emailAddress: { address: to } }],
       replyTo: replyTo ? [{ emailAddress: { address: replyTo } }] : []
     },

@@ -3325,7 +3325,7 @@ function personChooser() {
     h('span', { class: 'logo-plate' }, h('img', { src: 'assets/logo-site.png', alt: 'ЗДОИ4You' })),
     h('div', { class: 'card gate-card wide stack' },
       h('div', null, h('h1', null, 'Изберете лице'), h('p', { class: 'muted' }, 'Здравейте, ' + me.name + '. Изберете от името на кое лице ще работите – таблото, заявленията, регистърът и пощата се показват само за него. Лицето се сменя от горната лента.')),
-      h('div', { class: 'person-grid' }, all.map(p => h('button', { type: 'button', class: 'person-card' + (p.active ? '' : ' off'), onclick: () => { setCur(p.code); $('app').replaceChildren(); if (!/^#\/(dashboard)?$/.test(location.hash)) location.hash = '#/dashboard'; route(); } },
+      h('div', { class: 'person-grid' }, all.map(p => h('button', { type: 'button', class: 'person-card' + (p.active ? '' : ' off'), onclick: () => { setCur(p.code); $('app').replaceChildren(); route(); } },
         h('span', { class: 'person-ico' }, icon('building')),
         h('span', { class: 'person-body' }, h('b', null, p.name), h('small', null, [p.brand && p.brand !== p.name ? p.brand : '', p.eik ? 'ЕИК ' + p.eik : '', 'номера ' + (p.isDefault ? 'П-ГГГГ' : 'П-' + p.code.toUpperCase() + '-ГГГГ')].filter(Boolean).join(' · ')),
           p.active ? null : h('span', { class: 'pill' }, 'спряно')))))),
@@ -4105,6 +4105,11 @@ async function autoSigCheck(mails, reload) {
 
 /* ---------- маршрути ---------- */
 
+/* връзка от имейл: страницата се помни до входа (и до избора на лице) и се отваря след него */
+const NEXT_KEY = 'zdoi:next';
+const keepNext = h => { try { sessionStorage.setItem(NEXT_KEY, h); } catch (_) { /* без памет */ } };
+const takeNext = () => { try { const v = sessionStorage.getItem(NEXT_KEY); sessionStorage.removeItem(NEXT_KEY); return v; } catch (_) { return null; } };
+
 async function route() {
   const raw = location.hash.slice(1) || '/dashboard';
   const [path, query] = raw.split('?');
@@ -4117,9 +4122,14 @@ async function route() {
     if (page === 'forgot') return forgotView();
     if (page === 'calc') return calcView();
     if (page === 'code' && /^[0-9a-f]{64}$/.test(parts[1] || '')) { history.replaceState(null, '', '#/login'); return codeView(parts[1]); }
-    if (page !== 'login') { history.replaceState(null, '', '#/login'); }
+    if (page !== 'login') {
+      if (page !== 'dashboard') keepNext('#' + raw);
+      history.replaceState(null, '', '#/login');
+    }
     return loginView(new URLSearchParams(query || '').get('err'));
   }
+  const next = takeNext();
+  if (next && next !== '#' + raw && !/^#\/(login|activate|forgot|code)/.test(next)) { location.hash = next; return; }
   if (['login', 'activate', 'forgot', 'code'].includes(page)) { location.hash = '#/dashboard'; return; }
   if (!ensureCur()) return personChooser();
   shell();
