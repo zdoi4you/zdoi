@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ready } from './helpers.js';
-import { withReqDue, pollMail, tagOf, recipientOf } from '../worker/src/requests.js';
+import { withReqDue, pollMail, tagOf, recipientOf, fixCourtRecipients } from '../worker/src/requests.js';
 import { makeApp } from '../worker/src/core.js';
 
 const PDF = Buffer.from('%PDF-1.4\n' + 'x'.repeat(200) + '\n%%EOF').toString('base64');
@@ -279,4 +279,19 @@ test('насрочено писмо: изпраща се от Cron в избра
   await env.__store.patch('mail', s3.id, { at: stamp(new Date(Date.now() - 60000)), docOutNo: 'ЗДОИ-2026-9999' });
   assert.equal((await sendScheduled(app)).failed, 1);
   assert.equal((await env.__store.get('mail', s3.id)).direction, 'Неизпратена');
+});
+
+test('еднократна поправка: изпратените съдебни документи – адресат съдът', async () => {
+  const { env, admin } = await setupReq();
+  const c = await admin.call('req.create', reqData());
+  const d = await admin.call('doc.reserve', { regNo: c.regNo, kind: 'Съдебен документ', title: 'Жалба срещу мълчалив отказ', payload: { to: 'Административен съд – София-град', via: 'Столична община', heading: 'ЖАЛБА' } });
+  assert.equal((await admin.call('mail.record', { regNo: c.regNo, direction: 'Изходяща', channel: 'Сигурно електронно връчване', date: '2026-11-20', ref: '', party: 'Столична община, БУЛСТАТ 000696327', subject: 'жалба', docs: [d.outNo] })).ok !== false, true);
+  const app = makeApp(env, env.__store, env.__kv, null);
+  const run = await fixCourtRecipients(app);
+  assert.ok(run.fixed.includes(d.outNo));
+  const doc = (await env.__store.list('docs', { outNo: d.outNo }))[0];
+  assert.equal(doc.sentTo, 'Сигурно електронно връчване: Административен съд – София-град (чрез Столична община, БУЛСТАТ 000696327)');
+  const m = (await env.__store.list('mail', { regNo: c.regNo })).find(x => x.docOutNo === d.outNo);
+  assert.match(m.to, /^Административен съд – София-град \(чрез Столична община/);
+  assert.equal((await fixCourtRecipients(app)).skipped, true);
 });

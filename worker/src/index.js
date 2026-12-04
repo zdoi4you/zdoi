@@ -169,6 +169,7 @@ const quiet = (label, p, show) => p.then(r => { if (!show || show(r)) console.lo
 export async function runScheduled(app, at = Date.now()) {
   const slot = Math.floor(at / 300000) % 3;
   await quiet('схема', upgradeSchema(app), () => false);
+  await quiet('адресати на съдебните документи', reqs.fixCourtRecipients(app), r => r.fixed && r.fixed.length);
   await quiet('насрочени писма', reqs.sendScheduled(app), r => r.due);
   await quiet('поща', reqs.pollMail(app));
   await quiet('напомняния', cases.remindDeadlines(app), r => r.sent);

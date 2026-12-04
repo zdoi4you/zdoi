@@ -842,6 +842,51 @@ export async function reqDashboard(app, ctx, only) {
 
 /* ---------- изходящ регистър на лицето: всички документи с Изх. № ---------- */
 
+/*
+ * Еднократна поправка: изпратените преди съдебни документи бяха записвани като изпратени до задължения субект.
+ * Адресатът става съдът („съд (чрез орган)“); имейл адресите и идентификаторите в ССЕВ се запазват.
+ */
+export async function fixCourtRecipients(app) {
+  if (await app.kv.get('fix:courtTo')) return { skipped: true };
+  const [docs, reqs] = await Promise.all([app.store.list('docs'), app.store.list('requests')]);
+  const byReg = new Map(reqs.map(r => [r.regNo, r]));
+  const fixed = [];
+  const fixParty = (val, r, court, via) => {
+    const v = String(val || '');
+    if (!v || v.includes(court)) return v;
+    const ent = r.entityName || '';
+    if (ent && v.startsWith(ent)) return court + (via ? ' (чрез ' + v + ')' : '');
+    return v; // имейл адрес или идентификатор – остава
+  };
+  const courtDocs = docs.filter(x => x.kind === 'Съдебен документ');
+  for (const x of courtDocs) {
+    let p = {};
+    try { p = JSON.parse(x.payload || '{}'); } catch (_) { continue; }
+    const r = byReg.get(x.regNo);
+    if (!p.to || !r) continue;
+    const before = fixed.length;
+    if (x.sentTo) {
+      const parts = String(x.sentTo).split('; ').map(part => {
+        const i = part.indexOf(': ');
+        if (i < 0) return part;
+        const how = part.slice(0, i), to = part.slice(i + 2);
+        const nt = fixParty(to, r, p.to, p.via);
+        // имейл/идентификатор: добавя се адресатът – съдът
+        return how + ': ' + (nt !== to || to.includes(p.to) ? nt : p.to + (p.via ? ' (чрез ' + p.via + ')' : '') + ' – ' + to);
+      }).join('; ').slice(0, 250);
+      if (parts !== x.sentTo) { await app.store.patch('docs', x._id, { sentTo: parts }); fixed.push(x.outNo); }
+    }
+    const mails = (await app.store.list('mail', { regNo: x.regNo })).filter(m => m.direction === 'Изходяща' && String(m.messageId || '').startsWith('rec:') && String(m.docOutNo || '').split(', ').includes(x.outNo));
+    for (const m of mails) {
+      const nt = fixParty(m.to, r, p.to, p.via);
+      if (nt !== m.to) { await app.store.patch('mail', m._id, { to: nt.slice(0, 400) }); fixed.push('писмо ' + m._id); }
+    }
+    if (fixed.length > before) await app.store.insert('events', { regNo: x.regNo, at: stamp(), user: 'система', kind: 'Документ', text: 'Поправен адресат на ' + (x.title || x.kind) + ' изх. № ' + x.outNo + ': ' + p.to + (p.via ? ' (чрез ' + p.via + ')' : '') });
+  }
+  await app.kv.put('fix:courtTo', JSON.stringify({ at: stamp(), fixed }));
+  return { fixed };
+}
+
 /* адресатът на документа: съдебните книжа са до съда (жалбата по чл. 152, ал. 1 АПК – чрез органа), останалите – до субекта */
 export function recipientOf(x, r) {
   if (x.kind !== 'Съдебен документ') return r.entityName || '';
