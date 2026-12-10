@@ -29,7 +29,7 @@ export function toB64(bytes) {
   return btoa(s);
 }
 export function fromB64(text) {
-  if (typeof Uint8Array.fromBase64 === 'function') { try { return Uint8Array.fromBase64(String(text || '').replace(/s+/g, '')); } catch (_) { /* нестандартен запис – ръчно */ } }
+  if (typeof Uint8Array.fromBase64 === 'function') { try { return Uint8Array.fromBase64(String(text || '').replace(/\s+/g, '')); } catch (_) { /* нестандартен запис – ръчно */ } }
   const raw = atob(String(text || '')), out = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
   return out;
