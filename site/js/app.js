@@ -1357,13 +1357,13 @@ function courtDocsCard(id, edit) {
     try {
       const { docs } = await api('court.docs', { id });
       const remove = async f => {
-        if (!confirm('Да се премахне ли „' + f.title + '“ от делото? Файлът остава в SharePoint.')) return;
-        try { await api('epep.docDelete', { id: f._id }); toast('Документът е премахнат.'); load(); } catch (e) { toast(e.message); }
+        if (!confirm('Да се изтрие ли „' + f.title + '“ от системата заедно с файла? В ЕПЕП документът остава и може да се извлече отново.')) return;
+        try { await api('epep.docDelete', { id: f._id }); toast('Документът е изтрит.'); load(); } catch (e) { toast(e.message); }
       };
       body = table(['Дата', 'Документ', 'Файл', ''], docs.map(f => h('tr', null,
         h('td', null, f.date ? fmtDate(f.date) : '—'), h('td', null, f.title, h('div', { class: 'small muted' }, f.section)),
         h('td', null, h('a', { href: '/api/epep/file?id=' + f._id, download: f.name }, f.name), h('div', { class: 'small muted' }, epepSize(Number(f.size)) + ' · ' + userName(f.by) + ', ' + fmtTime(f.at))),
-        h('td', null, edit && (isAdmin() || f.by === me.username) ? h('button', { class: 'btn sm danger', onclick: () => remove(f) }, '✕') : null))), 'Няма извлечени документи.');
+        h('td', null, edit && (isAdmin() || f.by === me.username) ? h('button', { class: 'btn sm danger', onclick: () => remove(f) }, 'Изтрий') : null))), 'Няма извлечени документи.');
     } catch (e) { body = h('p', { class: 'err' }, e.message); }
     card.replaceChildren(h('div', { class: 'head m-0' }, h('h2', null, 'Документи от ЕПЕП'), edit ? h('a', { class: 'btn sm', href: '#/epep' }, 'Извлечи с КЕП') : null), body);
   };
@@ -2679,7 +2679,11 @@ async function requestView(regNo) {
       may('sign') && !x.sentAt && !x.payload._sig && x.fileId && x.kind !== 'Досие' ? h('button', { class: 'btn sm', onclick: () => kepSign(d, x) }, '✍ Подпиши с КЕП') : null,
       may('mailSend') && x.fileId ? h('button', { class: 'btn sm primary', onclick: () => composeDialog(d, { docs: [x.outNo] }) }, 'Изпрати по имейл') : null,
       may('mailRecord') && x.fileId ? h('button', { class: 'btn sm', title: 'Подаване от профила на ' + org.name + ' в ССЕВ (edelivery.egov.bg)', onclick: () => ssevDialog(d, x) }, 'Подай през ССЕВ') : null,
-      may('mailRecord') ? h('button', { class: 'btn sm', title: 'ССЕВ, поща, лично в деловодството, платформата по чл. 15в', onclick: () => recordDialog(d, 'Изходяща', [x.outNo]) }, 'Друг начин…') : null))));
+      may('mailRecord') ? h('button', { class: 'btn sm', title: 'ССЕВ, поща, лично в деловодството, платформата по чл. 15в', onclick: () => recordDialog(d, 'Изходяща', [x.outNo]) }, 'Друг начин…') : null,
+      may('docs') && !x.sentAt && (isAdmin() || x.by === me.username) ? h('button', { class: 'btn sm danger', onclick: async () => {
+        if (!confirm('Да се изтрие ли „' + x.kind + '“ изх. № ' + x.outNo + ' заедно с файла?' + (x.payload._sig ? ' Документът е подписан с КЕП.' : ''))) return;
+        try { await api('doc.delete', { outNo: x.outNo }); toast('Документът е изтрит.'); reload(); } catch (e) { toast(e.message); }
+      } }, 'Изтрий') : null))));
   const regenerate = async x => {
     try {
       // подписаният файл се сваля такъв, какъвто е – новото генериране би премахнало подписа

@@ -130,6 +130,7 @@ export const ACTIONS = {
   'req.comment': { auth: 'user', perm: 'comment', fn: reqs.reqComment },
   'doc.reserve': { auth: 'user', perm: 'docs', fn: reqs.docReserve },
   'doc.file': { auth: 'user', perm: 'docs', big: true, fn: reqs.docFile },
+  'doc.delete': { auth: 'user', perm: 'docs', fn: reqs.docDelete },
   'doc.download': { auth: 'user', fn: reqs.docDownload },
   'sig.check': { auth: 'user', fn: reqs.sigCheck },
   'sig.protocol': { auth: 'user', perm: 'docs', fn: reqs.sigProtocol },

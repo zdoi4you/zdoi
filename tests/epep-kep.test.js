@@ -150,4 +150,5 @@ test('ЕПЕП: файл – запис, повторение, сваляне, �
   assert.equal((await ivo.call('epep.docDelete', { id: r.id })).error, 'notfound');
   assert.equal((await ana.call('epep.docDelete', { id: r.id })).ok, true);
   assert.equal((await ana.call('court.docs', { id })).docs.length, 0);
+  assert.equal(env.__store.files.size, 0); // и файлът
 });

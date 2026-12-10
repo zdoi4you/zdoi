@@ -58,6 +58,12 @@ export class MemoryStore {
     if (!f) throw new Error('missing file ' + id);
     return f.bytes;
   }
+
+  async removeFile(id) { if (this.files) this.files.delete(id); }
+
+  async findFiles(folder, prefix) {
+    return [...(this.files || [])].filter(([, f]) => f.path.startsWith(folder + '/' + prefix)).map(([id]) => id);
+  }
 }
 
 /* ключ-стойност с изтичане – заместител на Workers KV */

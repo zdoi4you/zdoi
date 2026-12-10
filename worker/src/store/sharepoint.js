@@ -108,6 +108,26 @@ export class SharePointStore {
     return graphBytes(this.env, 'GET', '/sites/' + (await this.siteId()) + '/drive/items/' + encodeURIComponent(id) + '/content');
   }
 
+  /* вече липсващ файл не е грешка */
+  async removeFile(id) {
+    try { await graph(this.env, 'DELETE', '/sites/' + (await this.siteId()) + '/drive/items/' + encodeURIComponent(id)); }
+    catch (e) { if (!(e instanceof GraphError && e.status === 404)) throw e; }
+  }
+
+  /* файловете в папка ADM/<folder>, чиито имена започват с prefix */
+  async findFiles(folder, prefix) {
+    const out = [];
+    let url = '/sites/' + (await this.siteId()) + '/drive/root:/ADM/' + encodeURIComponent(folder) + ':/children?$select=id,name,file&$top=200';
+    try {
+      while (url) {
+        const r = await graph(this.env, 'GET', url);
+        (r.value || []).forEach(f => { if (f.file && f.name.startsWith(prefix)) out.push(f.id); });
+        url = r['@odata.nextLink'] || null;
+      }
+    } catch (e) { if (!(e instanceof GraphError && e.status === 404)) throw e; }
+    return out;
+  }
+
   /* създава липсващите списъци и колони; изпълнява се при настройката и е безопасно да се повтаря */
   async ensureSchema() {
     const site = await this.siteId(), created = [];

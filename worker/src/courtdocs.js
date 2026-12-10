@@ -117,12 +117,13 @@ export async function epepDownload(app, ctx, id, headers) {
   }) });
 }
 
-/* премахва документа от делото; файлът остава в SharePoint */
+/* изтрива документа от делото заедно с файла в SharePoint; в ЕПЕП не се променя нищо и може да се извлече отново */
 export async function epepDocDelete(d, ctx, app) {
   const { doc, court } = await findDoc(app, ctx, d.id);
-  if (!ctx.admin && doc.by !== ctx.username) fail('role', 'Документът се премахва от извлеклия го или от администратор.');
+  if (!ctx.admin && doc.by !== ctx.username) fail('role', 'Документът се изтрива от извлеклия го или от администратор.');
+  await app.store.removeFile(doc.fileId);
   await app.store.remove('events', doc._id);
-  await courtEvent(app, court, ctx.username, 'Документ от ЕПЕП', 'Премахнат: ' + doc.name);
-  await audit(app, ctx.username, 'Премахнат документ от дело', courtTitle(court), doc.name);
+  await courtEvent(app, court, ctx.username, 'Документ от ЕПЕП', 'Изтрит: ' + doc.name);
+  await audit(app, ctx.username, 'Изтрит документ от дело', courtTitle(court), doc.name);
   return {};
 }

@@ -422,6 +422,30 @@ export async function docFile(d, ctx, app) {
   return { fileUrl: f.webUrl };
 }
 
+/*
+ * Изтрива неизпратен документ: записа и всичките му файлове (и предишните копия, и подписания). Изпратеният остава, защото
+ * от него текат срокове и е в изходящия регистър. Освободеният Изх. № се дава на следващия документ.
+ */
+export async function docDelete(d, ctx, app) {
+  const doc = (await app.store.list('docs', { outNo: line(d.outNo, 30) }))[0];
+  if (!doc) fail('notfound', 'Документът не е намерен.');
+  const r = await findReq(app, doc.regNo, ctx);
+  unlocked(r);
+  if (!ctx.admin && doc.by !== ctx.username) fail('role', 'Документът се изтрива от създалия го или от администратор.');
+  if (doc.sentAt) fail('value', 'Документът е изпратен и не се изтрива.');
+  const [docs, mails] = await Promise.all([app.store.list('docs', { regNo: r.regNo }), app.store.list('mail', { regNo: r.regNo })]);
+  if (docs.some(x => String(x.outNo).startsWith(doc.outNo + '-'))) fail('value', 'По този Изх. № има следващи документи (' + doc.outNo + '-…). Първо изтрийте тях.');
+  if (mails.some(m => [SCHEDULED, 'Изпраща се'].includes(m.direction) && String(m.docOutNo).split(/,\s*/).includes(doc.outNo))) fail('value', 'Документът е приложен към насрочено писмо. Първо го отменете.');
+  const files = new Set(await app.store.findFiles(doc.regNo, doc.outNo + ' '));
+  if (doc.fileId) files.add(doc.fileId);
+  for (const id of files) await app.store.removeFile(id);
+  await app.store.remove('docs', doc._id);
+  if (r.outNo === doc.outNo) await app.store.patch('requests', r._id, { outNo: '', updatedAt: stamp() });
+  await event(app, r.regNo, ctx.username, 'Документ', 'Изтрит: ' + doc.kind + ' изх. № ' + doc.outNo);
+  await audit(app, ctx.username, 'Изтрит документ', doc.outNo, doc.kind + ' по ' + r.regNo);
+  return {};
+}
+
 const b64 = toB64;
 
 export async function docDownload(d, ctx, app) {
