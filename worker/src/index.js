@@ -22,6 +22,7 @@ import * as acme from './acme.js';
 import * as kep from './kep.js';
 import * as persons from './persons.js';
 import * as courts from './courts.js';
+import * as courtdocs from './courtdocs.js';
 import * as registry from './registry.js';
 import * as verify from './verify.js';
 import * as procure from './procure.js';
@@ -70,6 +71,9 @@ export const ACTIONS = {
   'court.delete': { auth: 'user', perm: 'courts', fn: courts.courtDelete },
   'court.assign': { auth: 'user', perm: 'courts', fn: courts.courtAssign },
   'court.epep': { auth: 'user', perm: 'courts', fn: courts.courtEpep },
+  'court.docs': { auth: 'user', fn: courtdocs.courtDocs },
+  'epep.save': { auth: 'user', perm: 'courts', fn: courtdocs.epepSave },
+  'epep.docDelete': { auth: 'user', perm: 'courts', fn: courtdocs.epepDocDelete },
   'court.epepRaw': { auth: 'user', fn: courts.courtEpepRaw },
   'addressee.list': { auth: 'user', fn: cases.addresseeList },
   'addressee.save': { auth: 'user', perm: 'addressees', fn: cases.addresseeSave },
@@ -277,6 +281,27 @@ async function handleApi(req, env) {
   }
 }
 
+/*
+ * Файлове по съдебни дела: самите байтове, а не base64 в JSON, защото в ЕПЕП са до 50 MB.
+ * POST /api/epep/file (заглавка X-Meta) – запис; GET /api/epep/file?id= – сваляне.
+ */
+async function handleEpepFile(req, env) {
+  const { store, kv } = services(env);
+  const app = makeApp(env, store, kv, req);
+  if (!sameOrigin(req, app)) return json({ ok: false, error: 'origin', message: 'Заявката не е от системата.' }, 403);
+  try {
+    const ctx = await auth.authenticate(app, auth.cookieToken(req), 'user');
+    if (req.method === 'GET') return await courtdocs.epepDownload(app, ctx, new URL(req.url).searchParams.get('id'), SECURITY);
+    if (req.method !== 'POST') return json({ ok: false, error: 'method', message: 'Използвайте POST.' }, 405);
+    if (!ctx.perms.courts) fail('role', 'Нямате право за това действие.');
+    return json(Object.assign({ ok: true }, await courtdocs.epepUpload(app, ctx, req)));
+  } catch (err) {
+    if (err instanceof AppError) return json({ ok: false, error: err.code, message: err.message });
+    console.error(err && err.stack || err);
+    return json({ ok: false, error: 'server', message: 'Вътрешна грешка. Опитайте отново.' }, 500);
+  }
+}
+
 /* еднократна настройка: списъците в SharePoint и първият администратор; безопасно е да се повтаря */
 export async function setup(app, d) {
   if (!app.env.PEPPER || app.env.PEPPER.length < 32) fail('setup', 'Задайте тайната PEPPER (поне 32 знака): wrangler secret put PEPPER');
@@ -324,6 +349,7 @@ export default {
     if (path === '/api/health') return json({ ok: true, service: 'adm-zdoi', store: env.STORE === 'memory' ? 'memory' : 'sharepoint' });
     if (path === '/api/setup') return handleSetup(req, env);
     if (path === '/api') return handleApi(req, env);
+    if (path === '/api/epep/file') return handleEpepFile(req, env);
     if (path.startsWith('/.well-known/acme-challenge/')) {
       const { store, kv } = services(env);
       return acme.challenge(makeApp(env, store, kv, req), path.split('/').pop());

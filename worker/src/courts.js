@@ -199,7 +199,7 @@ export function courtView(x, today = todayIso()) {
  * без преписка. Делото се вижда само при достъп до лицето му и ако се вижда преписката (или потребителят е отговорник
  * или въвел делото без преписка; дело без преписка – и с право „всички преписки“).
  */
-async function courtScope(app, ctx) {
+export async function courtScope(app, ctx) {
   const codes = await allowedCodes(app, ctx);
   const reqs = await app.store.list('requests'), see = await reqScope(app, ctx);
   const reqPerson = new Map(reqs.map(r => [r.regNo, codeOf(r)]));
@@ -219,13 +219,13 @@ export async function visibleCourts(app, ctx, only) {
   return (await app.store.list('courts')).filter(x => sc.seen(x) && (!only || sc.personOf(x) === only));
 }
 
-async function findCourt(app, ctx, id) {
+export async function findCourt(app, ctx, id) {
   const x = await app.store.get('courts', str(id, 20));
   if (!x || !(await courtScope(app, ctx)).seen(x)) fail('notfound', 'Делото не е намерено.');
   return x;
 }
 
-const courtEvent = (app, x, user, kind, text) => app.store.insert('events', { regNo: 'ДЕЛО-' + x._id, at: stamp(), user, kind, text: String(text).slice(0, 4000) });
+export const courtEvent = (app, x, user, kind, text) => app.store.insert('events', { regNo: 'ДЕЛО-' + x._id, at: stamp(), user, kind, text: String(text).slice(0, 4000) });
 const reqEvent = (app, regNo, user, text) => regNo ? app.store.insert('events', { regNo, at: stamp(), user, kind: 'Дело', text: String(text).slice(0, 4000) }) : null;
 
 /* следващото заседание – най-ранното от днес нататък; без заседания – въведеното на ръка */
@@ -234,7 +234,7 @@ function nextHearingOf(det, manual, today = todayIso()) {
   return next || (det.hearings.length ? '' : manual || '');
 }
 
-function packDetails(det) {
+export function packDetails(det) {
   const t = JSON.stringify(det);
   if (t.length > 60000) fail('size', 'Данните по делото са твърде много. Преместете дългите текстове в документи.');
   return t;
@@ -636,6 +636,7 @@ export async function epepDaily(app, now = new Date(), batch = 3) {
 export async function courtDelete(d, ctx, app) {
   const cur = await findCourt(app, ctx, d.id);
   if (!ctx.admin && cur.by !== ctx.username) fail('role', 'Делото се изтрива от въвелия го или администратор.');
+  for (const f of await app.store.list('courtDocs', { courtId: cur._id })) await app.store.remove('courtDocs', f._id);
   await app.store.remove('courts', cur._id);
   await app.kv.delete('epep:' + cur._id);
   const title = courtTitle(cur);

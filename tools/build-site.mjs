@@ -5,10 +5,11 @@
  *   node tools/build-site.mjs
  */
 
-import { cpSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { zip } from './zip.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SRC = join(ROOT, 'site'), OUT = join(ROOT, 'worker', 'public');
@@ -29,4 +30,8 @@ for (const f of readdirSync(js).filter(x => x.endsWith('.js'))) {
   const p = join(js, f);
   writeFileSync(p, readFileSync(p, 'utf8').replace(/(from '\.\/[a-z0-9-]+\.js)'/g, "$1?v=" + v + "'"));
 }
+// разширението за ЕПЕП – като архив за сваляне от системата
+const ext = join(ROOT, 'extension');
+mkdirSync(join(OUT, 'downloads'), { recursive: true });
+writeFileSync(join(OUT, 'downloads', 'adm-epep.zip'), zip(readdirSync(ext).map(f => ({ name: 'adm-epep/' + f, data: readFileSync(join(ext, f)) }))));
 console.log('Сайтът е подготвен в worker/public (версия ' + v + ').');

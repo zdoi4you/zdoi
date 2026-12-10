@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "ADM ЗДОИ4You – връзка с ЕПЕП",
+  "version": "1.0.0",
+  "description": "Прехвърля избрани от вас дела и документи от вашия профил в ЕПЕП (ecase.justice.bg) в ADM ЗДОИ4You.",
+  "icons": { "180": "icon.png" },
+  "minimum_chrome_version": "116",
+  "host_permissions": ["https://ecase.justice.bg/*", "https://adm.zdoi.eu/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://ecase.justice.bg/*"], "js": ["parse.js", "epep.js"], "run_at": "document_idle" },
+    { "matches": ["https://adm.zdoi.eu/*"], "js": ["bridge.js"], "run_at": "document_start" }
+  ]
+}
