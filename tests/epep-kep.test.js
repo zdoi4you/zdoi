@@ -94,7 +94,14 @@ test('ЕПЕП с КЕП: ново дело, вече въведено дело,
   assert.deepEqual([r.id, r.created], [old.id, false], JSON.stringify(r));
   let g = await admin.call('court.get', { id: r.id });
   assert.deepEqual([g.court.kind, g.details.text, g.details.epep.gid, g.details.epep.access, g.court.nextHearing, g.details.acts.length], ['Жалба срещу решение', 'моя бележка', IDS.case1, 'Предоставен', '2099-05-04', 1]);
+  // различно изписан съд: делото се посочва, а не се дублира; вече свързано дело не се пресвързва
   state.down = true;
+  const odd = await admin.call('court.save', { court: 'РС Пример', caseNo: '15', year: '2026', kind: 'Друго', instance: 'Първа инстанция', status: 'Образувано', epep: false });
+  const oddCase = { gid: IDS.docFile, court: 'Районен съд - Пример', kind: 'Гражданско дело', caseNo: '15', year: '2026' };
+  r = await admin.call('epep.save', Object.assign({ courtId: odd.id }, oddCase));
+  assert.deepEqual([r.id, r.created], [odd.id, false], JSON.stringify(r));
+  assert.equal((await admin.call('court.get', { id: odd.id })).court.court, 'РС Пример');
+  assert.equal((await admin.call('epep.save', Object.assign({ courtId: odd.id }, oddCase, { gid: IDS.docFile2 }))).error, 'duplicate');
   r = await admin.call('epep.save', { gid: IDS.case2, court: 'Районен съд - Пример', kind: 'Гражданско дело', caseNo: '77', year: '2025', judge: 'Съдия Б', regNo, courtKind: 'Друго' });
   assert.equal(r.created, true, JSON.stringify(r));
   g = await admin.call('court.get', { id: r.id });
@@ -118,6 +125,10 @@ test('ЕПЕП: файл – запис, повторение, сваляне, �
   const { docs } = await ana.call('court.docs', { id });
   assert.equal(docs.length, 1);
   assert.equal(docs[0].fileId, undefined);
+  // описът е в съществуващ списък и не излиза в историята на делото; друг ред от него не се отваря като файл
+  const history = (await ana.call('court.get', { id })).events;
+  assert.ok(history.length && history.every(e => e.kind !== 'Файл от ЕПЕП'));
+  assert.equal((await (await download(env, ana, history[0]._id)).json()).error, 'notfound');
   assert.match([...env.__store.files.values()][0].path, /^Дела\/Административен съд – София-град № 4521_2026\/Актове\//);
   const got = await download(env, ana, r.id);
   assert.match(got.headers.get('Content-Disposition'), /^attachment;/);

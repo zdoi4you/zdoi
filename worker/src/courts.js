@@ -226,6 +226,12 @@ export async function findCourt(app, ctx, id) {
 }
 
 export const courtEvent = (app, x, user, kind, text) => app.store.insert('events', { regNo: 'ДЕЛО-' + x._id, at: stamp(), user, kind, text: String(text).slice(0, 4000) });
+/*
+ * Описът на файловете от ЕПЕП е в „ADM Събития“ с номер „ДЕЛО-<id>-ФАЙЛОВЕ“ и JSON в текста: приложението има право само да
+ * пише в съществуващите списъци, а не да създава нови. Историята на делото търси точно „ДЕЛО-<id>“ и не ги показва.
+ */
+export const filesKey = courtId => 'ДЕЛО-' + courtId + '-ФАЙЛОВЕ';
+export const fileRows = (app, courtId) => app.store.list('events', { regNo: filesKey(courtId) });
 const reqEvent = (app, regNo, user, text) => regNo ? app.store.insert('events', { regNo, at: stamp(), user, kind: 'Дело', text: String(text).slice(0, 4000) }) : null;
 
 /* следващото заседание – най-ранното от днес нататък; без заседания – въведеното на ръка */
@@ -636,7 +642,7 @@ export async function epepDaily(app, now = new Date(), batch = 3) {
 export async function courtDelete(d, ctx, app) {
   const cur = await findCourt(app, ctx, d.id);
   if (!ctx.admin && cur.by !== ctx.username) fail('role', 'Делото се изтрива от въвелия го или администратор.');
-  for (const f of await app.store.list('courtDocs', { courtId: cur._id })) await app.store.remove('courtDocs', f._id);
+  for (const f of await fileRows(app, cur._id)) await app.store.remove('events', f._id);
   await app.store.remove('courts', cur._id);
   await app.kv.delete('epep:' + cur._id);
   const title = courtTitle(cur);

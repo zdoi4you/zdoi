@@ -1427,12 +1427,12 @@ function epepConnect(message) {
 
 /* изтекла сесия в портала връща към свързването; другите грешки се показват на място */
 const epepLost = e => { if (e.code !== 'login' || !onEpep()) return false; document.querySelectorAll('dialog').forEach(d => d.close()); epepConnect(e.message); return true; };
-const courtKey = (court, no, year) => [String(court).replace(/\s+[-–—]\s+/, ' – '), no, year].join('|');
+const courtKey = (court, no, year) => [String(court).toLowerCase().replace(/\s*[-–—]\s*/g, '-').replace(/\s+/g, ' ').trim(), String(no).trim(), year].join('|');
 
 async function epepCases() {
   setView(head('Дела от ЕПЕП'), h('p', { class: 'loading' }, 'Зареждане на „Моите дела“…'));
   let list, own;
-  try { [list, own] = await Promise.all([Epep.cases(), api('court.list', { person: curCode || '' })]); } catch (e) { if (onEpep() && !epepLost(e)) failView(e); return; }
+  try { [list, own] = await Promise.all([Epep.cases(), api('court.list', {})]); } catch (e) { if (onEpep() && !epepLost(e)) failView(e); return; }
   if (!onEpep()) return;
   const saved = new Map();
   own.courts.forEach(c => { saved.set(courtKey(c.court, c.caseNo, c.year), c._id); if (c.epep && c.epep.gid) saved.set(c.epep.gid, c._id); });
@@ -1456,12 +1456,15 @@ async function epepCases() {
     const shown = list.filter(c => { const t = [c.caseNo + '/' + c.year, c.court, c.kind, c.left, c.right].join(' ').toLowerCase(); return words.every(w => t.includes(w)); });
     saveBtn.textContent = 'Запиши избраните дела' + (chosen.size ? ' (' + chosen.size + ')' : '');
     saveBtn.disabled = !chosen.size;
-    out.replaceChildren(table(['', 'Дело', 'Съд', 'Страни', ''], shown.map(c => h('tr', null,
+    const part = (title, note, rows, empty) => h('section', { class: 'stack' }, h('h2', null, title + ' (' + rows.length + ')'), h('p', { class: 'small muted' }, note), table(['', 'Дело', 'Съд', 'Страни', ''], rows.map(c => h('tr', null,
       h('td', null, h('input', { type: 'checkbox', 'aria-label': 'Избор на дело ' + c.caseNo + '/' + c.year, checked: chosen.has(c.gid), onchange: e => { if (e.target.checked) chosen.add(c.gid); else chosen.delete(c.gid); saveBtn.disabled = !chosen.size; saveBtn.textContent = 'Запиши избраните дела' + (chosen.size ? ' (' + chosen.size + ')' : ''); } })),
       h('td', null, h('b', { class: 'mono' }, c.caseNo + '/' + c.year), h('div', { class: 'small muted' }, c.kind), idOf(c) ? h('a', { class: 'small', href: '#/court/' + idOf(c) }, 'в системата') : null),
       h('td', null, c.court), h('td', null, [c.left, c.right].filter(Boolean).join(' срещу ') || '—'),
-      h('td', null, h('button', { class: 'btn sm', onclick: () => epepDocs(c, idOf(c), own.cases, id => { saved.set(c.gid, id); render(); }) }, 'Избери документи')))),
-    list.length ? 'Няма дело по това търсене.' : 'В „Моите дела“ на този профил няма дела. Проверете дали сте влезли с правилната роля.'));
+      h('td', null, h('button', { class: 'btn sm', onclick: () => epepDocs(c, idOf(c), own, id => { saved.set(c.gid, id); render(); }) }, 'Избери документи')))), empty));
+    if (!list.length) { out.replaceChildren(h('p', { class: 'empty' }, 'В „Моите дела“ на този профил няма дела. Проверете дали сте влезли с правилната роля.')); return; }
+    out.replaceChildren(
+      part('Вече въведени дела', 'Открити са по съд, номер и година. Записът ги свързва с ЕПЕП, без да ги дублира и без да променя въведеното от вас.', shown.filter(idOf), 'Няма съвпадение с въведените дела.'),
+      part('Други дела в ЕПЕП', 'Не са в системата. Внасят се само ако ги изберете.', shown.filter(c => !idOf(c)), 'Няма други дела.'));
   }
   render();
   setView(head('Дела от ЕПЕП', h('a', { class: 'btn', href: '#/courts' }, 'Съдебни дела'), h('button', { class: 'btn', onclick: epepCases }, 'Обнови'), saveBtn),
@@ -1469,7 +1472,7 @@ async function epepCases() {
 }
 
 /* документите по едно дело: нищо не се отваря в ЕПЕП, преди потребителят да го избере */
-async function epepDocs(c, courtId, regNos, done) {
+async function epepDocs(c, courtId, own, done) {
   const body = h('div', { class: 'stack' }, h('p', { class: 'loading' }, 'Зареждане на документите…'));
   const dlg = dialog('Дело № ' + c.caseNo + '/' + c.year + ' – ' + c.court, body, { wide: true });
   let r, have;
@@ -1492,6 +1495,9 @@ async function epepDocs(c, courtId, regNos, done) {
   const regNo = h('input', { name: 'regNo', list: 'epep-nos', maxlength: 60, autocomplete: 'off', });
   const kind = h('select', { name: 'courtKind' }, boot.lists.courtKinds.map(k => h('option', { value: k }, k)));
   kind.value = 'Друго';
+  // ръчно въведено дело с различно изписан съд: посочва се тук, за да не се дублира
+  const free = own.courts.filter(x => !(x.epep && x.epep.gid));
+  const link = h('select', { name: 'courtId', onchange: () => { kind.disabled = regNo.disabled = !!link.value; } }, h('option', { value: '' }, '— ново дело —'), free.map(x => h('option', { value: x._id }, x.caseNo + '/' + x.year + ' – ' + x.court)));
   const status = h('div', { role: 'status' });
   const go = h('button', { type: 'button', class: 'btn primary', onclick: async () => {
     const picked = boxes.filter(b => b.box.checked), fails = [];
@@ -1500,7 +1506,7 @@ async function epepDocs(c, courtId, regNos, done) {
     const say = t => status.replaceChildren(h('p', { class: 'small muted' }, t));
     try {
       say('Записване на делото…');
-      id = (await api('epep.save', Object.assign({ person: curCode || '' }, c, { courtKind: kind.value, regNo: regNo.value.trim() }))).id;
+      id = (await api('epep.save', Object.assign({ person: curCode || '' }, c, { courtId: courtId ? '' : link.value, courtKind: kind.value, regNo: link.value ? '' : regNo.value.trim() }))).id;
       done(id);
       for (const [i, { box, x }] of picked.entries()) {
         say('Извличане ' + (i + 1) + ' от ' + picked.length + ': ' + x.title);
@@ -1520,8 +1526,8 @@ async function epepDocs(c, courtId, regNos, done) {
     h('p', { class: 'warnbox' }, 'Призовките и съобщенията не се извличат. Отварянето им в ЕПЕП се смята за връчване и от него текат срокове, затова ги четете в самия портал.'),
     r.problems.length ? h('p', { class: 'err' }, 'Не се заредиха: ' + r.problems.join(', ') + '.') : null,
     ...(sections.length ? sections : [h('p', { class: 'empty' }, 'ЕПЕП не показва документи по това дело.')]),
-    courtId ? null : h('div', { class: 'form-grid' }, h('label', { class: 'field' }, h('span', null, 'Вид производство'), kind),
-      h('label', { class: 'field' }, h('span', null, 'Свържи с преписка (по желание)'), regNo, h('datalist', { id: 'epep-nos' }, regNos.map(n => h('option', { value: n }))))),
+    courtId ? null : h('div', { class: 'form-grid' }, h('label', { class: 'field full' }, h('span', null, 'Запиши като'), link), h('label', { class: 'field' }, h('span', null, 'Вид производство'), kind),
+      h('label', { class: 'field' }, h('span', null, 'Свържи с преписка (по желание)'), regNo, h('datalist', { id: 'epep-nos' }, own.cases.map(n => h('option', { value: n }))))),
     status, h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Затвори'), go)].filter(Boolean));
 }
 

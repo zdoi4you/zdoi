@@ -45,11 +45,6 @@ export const SCHEMA = {
     kind: ['Вид'], instance: ['Инстанция'], status: ['Статус'], nextHearing: ['Следващо заседание'], result: ['Резултат'],
     note: ['Бележки', 'long'], by: ['Въвел'], at: ['Въведено'], updatedAt: ['Променено']
   }, r => r.court + ' ' + r.caseNo + '/' + r.year],
-  /* документи по съдебни дела, извлечени от ЕПЕП; файловете са в библиотеката, папка „Дела“ */
-  courtDocs: ['ADM Документи по дела', {
-    courtId: ['Дело (ID)', 'index'], epepId: ['Файл в ЕПЕП (ID)', 'index'], itemId: ['Запис в ЕПЕП'], section: ['Раздел'], title: ['Документ'], date: ['Дата'],
-    name: ['Файл'], size: ['Размер'], contentType: ['Тип'], fileId: ['Файл (ID)'], fileUrl: ['Адрес', 'long'], by: ['Извлякъл'], at: ['Извлечен']
-  }, r => r.title || r.name],
   requests: ['ADM Заявления', {
     regNo: ['№ на преписка', 'index'], tag: ['Пощенски етикет', 'index'], person: ['Лице (код)', 'index'], createdAt: ['Създадена'], createdBy: ['Създал'], updatedAt: ['Променена'],
     kind: ['Вид'], status: ['Статус'], owner: ['Отговорник'], title: ['Предмет'],
@@ -111,7 +106,7 @@ export const SCHEMA = {
 };
 
 /* сменя се при нови списъци или колони: Cron-ът тогава обновява структурата в SharePoint */
-export const SCHEMA_VER = '2026-12-10.2';
+export const SCHEMA_VER = '2026-11-29';
 
 export const colName = key => 'z' + key[0].toUpperCase() + key.slice(1);
 export const tableKeys = Object.keys(SCHEMA);
